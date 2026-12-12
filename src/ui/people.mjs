@@ -1,25 +1,17 @@
 import {Modal,Notice,Setting} from 'obsidian';
 import {GLYPH_CHOICES,listPeople,personColors} from '../model/people.mjs';
 import {personChip} from './released-field-controls.mjs';
-import {actorChoice,chooseActor,clearActorChoice} from './actor-preferences.mjs';
+import {chooseActor,clearActorChoice,resolveHumanActor} from './actor-preferences.mjs';
+import {draftScope} from './draft-store.mjs';
 
-function defaultDevice(app){
-  const key='buba-bases-human/'+(app.appId||'local');
-  let id=localStorage.getItem(key);
-  if(!id){id=crypto.randomUUID();localStorage.setItem(key,id);}
-  return id;
-}
-export async function humanActor(app,path,io,state){
-  const device=defaultDevice(app);
-  const selected=await actorChoice(localStorage,app.appId,path,io,state);
-  if(selected)return {id:selected.id,kind:'person',name:selected.name,device};
-  return {id:device,kind:'person',name:'Участник '+device.slice(0,8),device};
+export function humanActor(app,path,io,state){
+  return resolveHumanActor(localStorage,app,path,io,state);
 }
 
 export function registerPeoplePreferences(plugin){
   const {app}=plugin,{vault}=app;
   const clear=path=>{
-    if(path.toLowerCase().endsWith('.bubabase'))clearActorChoice(localStorage,app.appId,path);
+    if(path.toLowerCase().endsWith('.bubabase'))clearActorChoice(localStorage,draftScope(app),path);
   };
   plugin.registerEvent(vault.on('delete',file=>clear(file.path)));
   plugin.registerEvent(vault.on('rename',(file,oldPath)=>{clear(oldPath);clear(file.path);}));
@@ -41,7 +33,7 @@ export async function openPeopleSettings({app,path,state,io,change,isCurrent}){
     if(!p.archived&&p.kind==='person')line.addButton(b=>b.setButtonText(current.id===p.id?'Вы':'Это я').setDisabled(current.id===p.id).onClick(()=>{
       try{
         if(!isCurrent())throw Error('Откройте участников из текущей версии файла.');
-        chooseActor(localStorage,app.appId,path,state,p.id);
+        chooseActor(localStorage,draftScope(app),path,state,p.id);
         new Notice('Правки будут подписаны: '+p.name);modal.close();
       }catch(error){new Notice(error.message);}
     }));

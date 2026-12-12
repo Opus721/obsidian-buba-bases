@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.2
+
+- On Android, stop a stale save before appending when the file has the same size but the storage provider reports a changed modification time.
+- Adjust the editor height when the phone keyboard opens.
+- Use the local author when the default author is archived.
+- Keep the plugin's main.js under 5 MB.
+
+The database format is unchanged. Existing databases need no migration. [Android 1.0.2 manual package](https://github.com/Opus721/obsidian-buba-bases/releases/download/1.0.2/Buba-Bases-Android-1.0.2.zip)
+
 ## 1.0.1
 
 - Fixed saving large attachments to a new file on desktop.
