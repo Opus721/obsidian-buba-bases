@@ -52,6 +52,14 @@ These Android screenshots show a manually installed build in Obsidian on an Andr
 
 Verification covers Windows desktop and Obsidian in an Android 16 emulator. Physical iPhone and macOS checks are pending. Media playback depends on the codecs available on the device.
 
+## Attachment previews and editing (1.0.3 local candidate)
+
+Click a supported image or video to preview it in Obsidian. TXT files up to 2 MiB open in a text preview. Supported PDFs up to 64 MiB open page by page using Obsidian's PDF.js. On mobile, use **Save attachment** to manually export files that need an external app.
+
+On desktop, supported files can open in the system's default app. Automatic write-back is limited to PSD, PSB, DOCX, and PPTX. While Buba Bases is running, it appends and verifies a new revision if the database is still current and editable. When the database is locked or has changed, edits stay in the working copy. Larger media and other files opened for viewing use a separate copy, and any edits stay there.
+
+The external app can read the working copy outside the vault. On Windows, Buba Bases leaves it in a folder matching `%LOCALAPPDATA%\Temp\buba-bases-*` after handing the file to the app. Saves made while Obsidian is closed remain in that copy and must be brought back manually. The published desktop and Android downloads are for version 1.0.2.
+
 ## Copies, edits, and Sync
 
 Two files at different paths are independent databases, including copies that share a history. Rename or replace them in your file manager as you would other documents.

@@ -1,11 +1,16 @@
 import {isDeepStrictEqual} from 'node:util';
-import {open,unlink,link,readFile} from 'node:fs/promises';
-import {dirname,join,resolve} from 'node:path';
+import {open,unlink,link,readFile,mkdtemp,rmdir,realpath} from 'node:fs/promises';
+import {homedir,tmpdir} from 'node:os';
+import {dirname,isAbsolute,join,relative,resolve,sep} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {DesktopFile} from './desktop-file.cjs';
 import {withDesktopWriter} from './desktop-transaction.mjs';
 import {openDocument,requireInterpretableDocument} from '../model/document.mjs';
-import {checkImportRequest,prepareAttachmentCommit,verifyPublishedImport,verifiedMemberBytes,readAsset,assetMember,listAssets,assetUses} from './attachment-import.mjs';
+import {
+  checkImportRequest,prepareAttachmentCommit,verifyPublishedImport,
+  checkReplaceRequest,prepareAttachmentReplacement,verifyPublishedReplacement,
+  verifiedMemberBytes,readAsset,assetMember,listAssets,assetUses
+} from './attachment-import.mjs';
 import {readJson} from './zip-store.mjs';
 
 async function writeAt(handle,bytes,position){
@@ -18,7 +23,32 @@ async function writeAt(handle,bytes,position){
 }
 export async function importDesktopAttachment(path,request,source,{dryRun=false,expectedSnapshot}={}){
   checkImportRequest(request);
-  const temp=join(dirname(path),'.buba-import-'+randomUUID()+'.tmp');
+  return writeDesktopAttachment(path,request,source,{dryRun,expectedSnapshot},prepareAttachmentCommit,verifyPublishedImport);
+}
+export async function replaceDesktopAttachment(path,request,source,{dryRun=false,expectedSnapshot,signal,vaultRoot}={}){
+  const operation=structuredClone(request);
+  checkReplaceRequest(operation);
+  return writeDesktopAttachment(path,operation,source,{dryRun,expectedSnapshot,signal,vaultRoot,privateStage:true},
+    prepareAttachmentReplacement,verifyPublishedReplacement);
+}
+function replacementTempRoot(){
+  // A redirected Windows TEMP can be shared. Use the per-user local directory.
+  if(process.platform==='win32'){
+    return join(process.env.LOCALAPPDATA||join(homedir(),'AppData','Local'),'Temp');
+  }
+  return tmpdir();
+}
+async function privateStageDirectory(path,vaultRoot){
+  const root=await realpath(replacementTempRoot());
+  const vault=await realpath(vaultRoot??dirname(path));
+  const position=relative(vault,root);
+  if(!isAbsolute(position)&&position!=='..'&&!position.startsWith('..'+sep)){
+    throw Error('Attachment staging must be outside the vault');
+  }
+  return mkdtemp(join(root,'buba-attachment-stage-'));
+}
+async function writeDesktopAttachment(path,request,source,{dryRun,expectedSnapshot,signal,vaultRoot,privateStage},prepare,verify){
+  signal?.throwIfAborted();
   return withDesktopWriter(path,{dryRun,expectedSnapshot},async tx=>{
     const io=tx.io;
     const state=requireInterpretableDocument(await openDocument(io));
@@ -31,28 +61,40 @@ export async function importDesktopAttachment(path,request,source,{dryRun=false,
       await tx.assertCurrent();
       return {applied:false,replayed:true,head:receipt.head,revision:receipt.revision};
     }
-    const edit=await prepareAttachmentCommit(io,state,request,source);
+    const edit=await prepare(io,state,request,source);
+    signal?.throwIfAborted();
     if(dryRun){
       await tx.assertCurrent();
       return {applied:false,dryRun:true,appendBytes:edit.byteLength,currentHead:state.doc.head};
     }
-    const stage=await open(temp,'wx+',0o600);
+    const stageDir=privateStage?await privateStageDirectory(path,vaultRoot):null;
+    const temp=stageDir?join(stageDir,'payload'):join(dirname(path),'.buba-import-'+randomUUID()+'.tmp');
+    let stage;
     try{
+      stage=await open(temp,'wx+',0o600);
       let staged=0;
-      for await(const bytes of edit.parts()){await writeAt(stage,bytes,staged);staged+=bytes.length;}
+      for await(const bytes of edit.parts()){
+        signal?.throwIfAborted();
+        await writeAt(stage,bytes,staged);staged+=bytes.length;
+      }
       if(staged!==edit.byteLength)throw Error('Incomplete staging file');
       const fresh=await openDocument(io);
       if(fresh.doc.id!==state.doc.id||fresh.doc.head!==state.doc.head||fresh.archive.size!==state.archive.size)throw Error('Source changed');
       await tx.assertCurrent();
+      signal?.throwIfAborted();
       let destination=state.archive.size;
       await new DesktopFile(stage).visit(0,staged,async part=>{
         await io.appendAt(destination,part,{sync:false});destination+=part.length;
       });
       await io.handle.sync();
-      await verifyPublishedImport(io,request,edit);
+      await verify(io,request,edit);
       await tx.confirmHead(edit.head);
       return {applied:true,head:edit.head,revision:edit.revision,asset:edit.meta,appendBytes:edit.byteLength};
-    }finally{await stage.close();await unlink(temp);}
+    }finally{
+      try{
+        if(stage)try{await stage.close();}finally{await unlink(temp);}
+      }finally{if(stageDir)await rmdir(stageDir);}
+    }
   });
 }
 export async function exportDesktopAttachment(io,state,member,target,{signal}={}){

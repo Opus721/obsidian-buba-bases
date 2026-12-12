@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.3 (local candidate)
+
+- Preview supported images, videos, TXT files, and PDFs in Obsidian. Browse PDFs up to 64 MiB using Obsidian's PDF.js. On mobile, export files manually to use them in an external app.
+- On desktop, open supported attachments in the system's default app. Only PSD, PSB, DOCX, and PPTX support automatic write-back while Buba Bases is running and the database is current and editable. Other external opens are for viewing. Edits that cannot be written back stay in the working copy outside the vault.
+
 ## 1.0.2
 
 - On Android, stop a stale save before appending when the file has the same size but the storage provider reports a changed modification time.

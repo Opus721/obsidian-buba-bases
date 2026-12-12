@@ -4,7 +4,7 @@ import {pickAndUpload} from '../../vendor/buba-obsidian/src/platform/bases/ui/fi
 import {renderPinnedValue} from '../../vendor/buba-obsidian/src/bases/pinned-value.ts';
 import {t} from '../../vendor/buba-obsidian/src/core/i18n/dict/bases.ts';
 import {currentLanguage} from '../../vendor/buba-obsidian/src/core/i18n/index.ts';
-import {graphValue} from '../model/graph.mjs';
+import {getTable,graphValue} from '../model/graph.mjs';
 import {fieldValue} from '../model/field-values.mjs';
 import {listPeople} from '../model/people.mjs';
 import {portableRowFile,requiresRowBacklinks} from '../model/row-file.mjs';
@@ -13,13 +13,15 @@ import {createPortableAttachmentHooks} from './attachments.mjs';
 import {openRelationPicker} from '../../vendor/buba-obsidian/src/platform/bases/ui/relation-picker.ts';
 import {createPortableProjection} from './portable-buba-data.mjs';
 
-export async function createRecordValues(session){
-  const {app,table,io,state,row,sourcePath,document}=session;
+export async function createRecordValues(session,snapshot=session){
+  const {app,sourcePath,document}=session,{io,state,row}=snapshot;
+  const table=getTable(state.doc,session.tableId);
   const view=table.views.find(view=>view.id===session.options.viewId)??table.views[0];
-  const active=()=>session.isOpen()&&session.state===state;
+  let preparing=true;
+  const active=()=>session.isOpen()&&(preparing||session.state===state);
   const mutate=(operation,_selected,text)=>session.write(operation,{base:state,text});
   const writeAttachment=(operation,file)=>session.importFile(operation,file);
-  const attachment=createPortableAttachmentHooks({app,io,state,table,document,active,change:mutate,importFile:writeAttachment,
+  const attachment=createPortableAttachmentHooks({app,io,state,table,document,editable:session.editable(),active,change:mutate,importFile:writeAttachment,
     suspendInlineMedia:()=>session.body?.suspendMedia(),
     continueUpload:(before,result)=>{
       if(!session.editable()||session.state.doc.head!==(result?.head??before.state.doc.head))return null;
@@ -69,6 +71,7 @@ export async function createRecordValues(session){
       if(anchor.isConnected&&recordStatusAddress(anchor,projection.fileFor(row.id),prop))
         return session.fieldMenus().openProperty(anchor,prop,options);
     };
+    preparing=false;
     return {projection,people:members,dispose:()=>attachment.dispose()};
   }catch(error){attachment.dispose();throw error;}
 }

@@ -664,9 +664,9 @@ export function createPortableProjection({
         table.fields.filter(field=>field.type==='tags').flatMap(field=>list(row.values[field.id]).filter(value=>typeof value==='string'))
       ))],
       attachmentThumbnail:(file,slot)=>attachment?.thumbnail?.(file,slot,assetData(file)),
-      openAttachment:file=>{
+      openAttachment:(file,options)=>{
         if(!active())return notify(staleMessage);
-        return attachment?.open&&assetFor(file)?attachment.open(file,assetData(file)):notify('Вложение недоступно.');
+        return attachment?.open&&assetFor(file)?attachment.open(file,assetData(file),options):notify('Вложение недоступно.');
       },
       editProperty:(prop,anchor,done)=>{
         if(active()&&editProperty)return editProperty(anchor,prop,done);

@@ -47,7 +47,7 @@ export class RecordPageSession{
     this.tableId=options.tableId??'main';this.documentId=state.doc.id;this.rowId=row.id;
     this.key=JSON.stringify([app.vault.getName(),app.vault.adapter.getBasePath?.()??'',sourcePath,this.documentId,this.tableId]);
     this.media=createCommentAttachmentHooks({app,tableId:this.tableId,rowId:this.rowId,
-      current:()=>this.current(),importFile:(request,file)=>this.importFile(request,file)});
+      current:()=>({...this.current(),editable:this.editable()}),importFile:(request,file)=>this.importFile(request,file)});
     this.db=this.pageHost();
   }
 
@@ -74,29 +74,42 @@ export class RecordPageSession{
 
   title(){return String(this.row.values[this.titleField().id]??'');}
 
-  async initialize(){
-    const {io,state,tableId,rowId}=this;
+  async initialize(snapshot=this,canInstall=()=>true){
+    const {io,state,row}=snapshot,{tableId,rowId}=this;
     const [settings,templates,messages,author]=await Promise.all([
       recordSettings(io,state,tableId),templateList(io,state,tableId),readDiscussion(io,state,rowId,tableId),
       this.editable()?(this.options.author??humanActor(this.app,this.sourcePath,io,state)):null
     ]);
-    const layout=placeRecordFields(settings.page,this.table.fields).layout;
+    const layout=placeRecordFields(settings.page,getTable(state.doc,tableId).fields).layout;
     const names=new Map();
     for(const path of new Set(messages.flatMap(message=>message.files??[]))){
       if(state.archive.entries.has(path))names.set(path,(await attachmentByMember(io,state,path)).name);
     }
-    const values=await createRecordValues(this);
+    const values=await createRecordValues(this,snapshot);
+    if(!canInstall()||!this.isOpen()){values.dispose();return false;}
     this.values?.dispose();
-    Object.assign(this,{settings,layout,templates,messages,author,assetNames:names,values});
-    if(!this.isOpen())values.dispose();
+    Object.assign(this,{io,state,row,settings,layout,templates,messages,author,assetNames:names,values});
+    return true;
   }
 
   async sync(){
     const next=await this.options.reload();
     if(next?.sourcePath!==this.sourcePath||next?.state?.doc.id!==this.documentId||next?.row?.id!==this.rowId)throw staleError();
     Object.assign(this,{state:next.state,io:next.io,row:next.row});
-    await this.initialize();
-    if(!this.isOpen())return;
+    if(await this.initialize())this.updatePage();
+  }
+
+  async refreshAttachment(canReplace){
+    const previous=this.state,next=await this.options.reloadAttachment?.();
+    if(!next||next.state===previous)return false;
+    if(next.sourcePath!==this.sourcePath||next.state.doc.id!==this.documentId||next.row.id!==this.rowId)throw staleError();
+    const canInstall=()=>this.state===previous&&canReplace();
+    if(!canInstall()||!await this.initialize(next,canInstall))return false;
+    this.updatePage();
+    return true;
+  }
+
+  updatePage(){
     for(const listener of this.pageListeners)listener();
     for(const listener of this.discussionListeners)listener([this.file.path]);
     this.body?.draw();
@@ -176,6 +189,7 @@ export class RecordPageSession{
         return path;
       }:undefined,
       openFile:path=>this.media.openCommentFile(path).catch(notify),
+      saveFile:path=>this.media.openCommentFile(path,{save:true}).catch(notify),
       attachmentInfo:path=>{
         const entry=this.state.archive.entries.get(path);
         return entry?{path,stat:{size:entry.length??entry.size}}:null;
@@ -225,7 +239,7 @@ export class RecordPageSession{
   }
 
   makeBody(){
-    const body=new RecordPageBody({app:this.app,file:this.file,current:()=>this.current(),editable:()=>this.editable(),
+    const body=new RecordPageBody({app:this.app,file:this.file,current:()=>({...this.current(),editable:this.editable()}),editable:()=>this.editable(),
       commit:async (value,previous,base)=>{
         const operation={op:'body.set',rowId:this.rowId,value};
         if(this.row.body!==previous){const error=staleError();await this.retain(operation,base,error,value);throw error;}
@@ -309,7 +323,7 @@ export class RecordPageSession{
     });
     let templateBody=template.body;
     const operation=body=>({op:'template.configure',templateId:template.id,settings:{body}});
-    const body=new RecordPageBody({app,file,current:()=>({...this.current(),row:{body:templateBody}}),
+    const body=new RecordPageBody({app,file,current:()=>({...this.current(),row:{body:templateBody},editable:this.structureEditable()}),
       editable:()=>this.structureEditable(),
       retain:(text,base,error)=>this.retain(operation(text),base,error,text),
       commit:async(value,previous,base)=>{
