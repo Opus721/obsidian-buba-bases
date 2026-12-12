@@ -1,0 +1,311 @@
+diff --git a/src/core/i18n/dict/bases.ts b/src/core/i18n/dict/bases.ts
+--- a/src/core/i18n/dict/bases.ts
++++ b/src/core/i18n/dict/bases.ts
+@@ -298,7 +298,7 @@
+   decimalsAsTyped: 'As typed',
+   options: 'Options',
+   option: 'Option',
+-  addOption: '+ Add option',
++  addOption: 'Add option',
+   sortAsc: 'Sort ascending',
+   sortDesc: 'Sort descending',
+   groupByField: 'Group by this property',
+@@ -748,6 +748,7 @@
+   addOptionTo: 'Add an option to {group}',
+   defaultMark: 'default',
+   statusDefault: 'Default',
++  makeStatusDefault: 'Set as default',
+   statusAsCircle: 'Circle',
+   statusAsCheckbox: 'Checkbox',
+   statusLook: 'Look',
+@@ -1776,7 +1777,7 @@
+     decimalsAsTyped: 'Как введено',
+     options: 'Варианты',
+     option: 'Вариант',
+-    addOption: '+ Добавить вариант',
++    addOption: 'Добавить вариант',
+     sortAsc: 'Сортировать по возрастанию',
+     sortDesc: 'Сортировать по убыванию',
+     groupByField: 'Группировать по этому полю',
+@@ -2252,6 +2253,7 @@
+     addOptionTo: 'Добавить вариант в «{group}»',
+     defaultMark: 'по умолчанию',
+     statusDefault: 'По умолчанию',
++    makeStatusDefault: 'Сделать по умолчанию',
+     statusAsCircle: 'Кружок',
+     statusAsCheckbox: 'Галочка',
+     statusLook: 'Вид',
+diff --git a/src/platform/bases/ui/cells.ts b/src/platform/bases/ui/cells.ts
+--- a/src/platform/bases/ui/cells.ts
++++ b/src/platform/bases/ui/cells.ts
+@@ -32,6 +32,7 @@
+   groupLabel,
+   groupOf,
+   parsePriority,
++  statusDefault,
+   statusLook,
+   statusOption,
+   type StatusGroup,
+@@ -1334,6 +1335,15 @@
+   focusSearch(input);
+ }
+ 
++/** Both status menus choose the same schema default, which is consumed only at row creation. */
++export function chooseStatusDefault(db: Db, opened: FieldSchema, name: string): void {
++  if (db.structureRefused()) return;
++  const field = db.schema(opened.prop);
++  if (field.id !== opened.id || field.type !== 'status' || !field.options?.some((o) => o.name === name))
++    return;
++  db.saveSchema(field.prop, { ...field, default: name });
++}
++
+ /** Menu of an option: rename, color, delete. */
+ export function openOptionEditor(
+   db: Db,
+@@ -1411,15 +1421,32 @@
+       if (ok) changed();
+     });
+   });
+-  menuRow(pop.el, { icon: 'trash-2', label: t('deleteOption'), danger: true }, () => {
+-    pop.close();
+-    afterRename(() => {
+-      if (currentOption()) void deleteOption(db, prop, currentName).then(changed);
++  const deleteRow = () =>
++    menuRow(pop.el, { icon: 'trash-2', label: t('deleteOption'), danger: true }, () => {
++      pop.close();
++      afterRename(() => {
++        if (currentOption()) void deleteOption(db, prop, currentName).then(changed);
++      });
+     });
+-  });
+   // A status option belongs to a group; "Incoming", "Backlog" and "Cancelled" are looks within "Not started" and
+   // "Done".
+-  if (db.schema(prop).type === 'status') {
++  if (initial.type === 'status') {
++    const selected = statusDefault(initial) === o.name;
++    menuRow(
++      pop.el,
++      {
++        icon: 'star',
++        label: t(selected ? 'statusDefault' : 'makeStatusDefault'),
++        checked: selected,
++        disabled: selected,
++      },
++      () =>
++        afterRename(() => {
++          chooseStatusDefault(db, initial, currentName);
++          pop.close();
++          changed();
++        }),
++    );
+     pop.el.createDiv({ cls: 'buba-base-pop-section', text: t('statusGroup') });
+     const looks: { group: StatusGroup; kind?: StatusKind; label: string }[] = [
+       { group: 'todo', kind: 'inbox', label: tr('statusInbox') },
+@@ -1444,7 +1471,7 @@
+       const icon = row.querySelector<HTMLElement>('.buba-base-pop-icon');
+       if (icon) statusMark(icon, statusLook({ ...o, group: l.group, kind: l.kind }), o.color);
+     }
+-  }
++  } else deleteRow();
+   optionSetRows(initial, pop.el, o, (set) =>
+     afterRename(() => {
+       const state = currentOption();
+@@ -1488,6 +1515,10 @@
+       pop.close();
+     }),
+   );
++  if (initial.type === 'status') {
++    pop.el.createDiv({ cls: 'buba-base-pop-sep' });
++    deleteRow();
++  }
+ }
+ 
+ /** Panel of a files field: list with open and delete, "Add a file", "Download all". */
+diff --git a/src/platform/bases/ui/field-extra.ts b/src/platform/bases/ui/field-extra.ts
+--- a/src/platform/bases/ui/field-extra.ts
++++ b/src/platform/bases/ui/field-extra.ts
+@@ -34,7 +34,7 @@
+ import { t as ta } from '../../../core/i18n/dict/bases-attention.ts';
+ import { Notice } from 'obsidian';
+ import { CHECKED, TODAY } from '../../../core/bases/row.ts';
+-import { openOptionEditor, optionLabel, pill } from './cells.ts';
++import { chooseStatusDefault, openOptionEditor, optionLabel, pill } from './cells.ts';
+ import { personChip, renderPeople } from './people.ts';
+ import { conditionPages, opLabel, valueLabel } from './conditions.ts';
+ import type { Db } from './db.ts';
+@@ -322,10 +322,12 @@
+ 
+ // ---------- status ----------
+ 
+-export function optionNameInput(parent: HTMLElement): HTMLInputElement {
++export function optionNameInput(parent: HTMLElement, kind: 'status' | 'label'): HTMLInputElement {
++  const name = t('addOption');
++  // Status lists place the same plus in the mark column, outside the name's typing area.
+   return parent.createEl('input', {
+     cls: 'buba-base-picker-input buba-base-option-control',
+-    attr: { placeholder: t('addOption') },
++    attr: { placeholder: kind === 'status' ? name : '+ ' + name, 'aria-label': name },
+   });
+ }
+ 
+@@ -395,7 +397,7 @@
+     if (!slot) return;
+     slot.empty();
+     slot.show();
+-    const input = optionNameInput(slot);
++    const input = optionNameInput(slot, 'status');
+     input.focus();
+     input.addEventListener('keydown', (e) => {
+       const name = input.value.trim();
+@@ -425,7 +427,7 @@
+       subPage(nav, t('statusDefault'), (page) => {
+         for (const o of options) {
+           const row = menuRow(page, { label: o.name, checked: statusDefault(s) === o.name }, () => {
+-            db.saveSchema(prop, { ...db.schema(prop), default: o.name });
++            chooseStatusDefault(db, s, o.name);
+             nav.again();
+           });
+           const icon = row.querySelector<HTMLElement>('.buba-base-pop-icon');
+diff --git a/src/platform/bases/ui/mass-edit.ts b/src/platform/bases/ui/mass-edit.ts
+--- a/src/platform/bases/ui/mass-edit.ts
++++ b/src/platform/bases/ui/mass-edit.ts
+@@ -689,8 +689,8 @@
+   prop: string,
+   type: FieldType,
+   options: readonly SelectOption[] | undefined,
+-  /** The field as it ends is a «People» field (`true`) or no longer one (`false`); undo brings back the mark too. */
+-  people?: boolean,
++  /** Presentation and type flags saved in the same undoable schema change. */
++  settings: Pick<FieldSchema, 'people' | 'showLabel'> = {},
+ ): Promise<boolean> {
+   const key = noteKey(prop);
+   if (!key) return Promise.resolve(false);
+@@ -707,8 +707,9 @@
+     ? valuesMet(rows.map(({ row, fm }) => (after.has(row) ? after.get(row) : fm[key])))
+     : [];
+   const field = retypedField(before, type, options, met);
+-  if (people === true) field.people = true;
+-  else if (people === false) delete field.people;
++  if (settings.people === true) field.people = true;
++  else if (settings.people === false) delete field.people;
++  if (settings.showLabel) field.showLabel = true;
+   const name = db.displayName(prop);
+   return runMassEdit(db, {
+     edits,
+@@ -723,7 +724,12 @@
+  * (the vault's people are its options; the names met in the rows join the people), any other type converts the
+  * values (`changeType`). Leaving «People» for a select-like type gives the field the vault's people as its options.
+  */
+-export async function retype(db: Db, prop: string, type: MenuType): Promise<boolean> {
++export async function retype(
++  db: Db,
++  prop: string,
++  type: MenuType,
++  property: 'new' | 'existing' = 'existing',
++): Promise<boolean> {
+   if (db.structureRefused()) return false;
+   const cur = fieldNow(db, prop);
+   if (menuType(cur) === type) return false;
+@@ -752,7 +758,7 @@
+     if (cur.type !== 'select' && cur.type !== 'multi') {
+       const copied = cur.options?.map((o) => ({ name: o.name, color: o.color }));
+       // One step of the undo: the values and the mark go back together.
+-      if (!(await changeType(db, prop, 'multi', copied, true))) return false;
++      if (!(await changeType(db, prop, 'multi', copied, { people: true }))) return false;
+     }
+     const now = fieldNow(db, prop);
+     const key = noteKey(prop);
+@@ -776,7 +782,10 @@
+     return true;
+   }
+   // Leaving «People» for another type: the flag goes with the values, and comes back with them on Ctrl+Z.
+-  return changeType(db, prop, type, options, cur.people ? false : undefined);
++  return changeType(db, prop, type, options, {
++    people: cur.people ? false : undefined,
++    showLabel: property === 'new' && type === 'status',
++  });
+ }
+ 
+ /**
+diff --git a/src/platform/bases/ui/menus.ts b/src/platform/bases/ui/menus.ts
+--- a/src/platform/bases/ui/menus.ts
++++ b/src/platform/bases/ui/menus.ts
+@@ -373,7 +373,7 @@
+       return;
+     }
+     const prop = db.createProp(typed, show, observe);
+-    finish(prop, type === 'text' || !prop ? undefined : () => retype(db, prop, type));
++    finish(prop, type === 'text' || !prop ? undefined : () => retype(db, prop, type, 'new'));
+   };
+   // The types scroll under the name, which stays in sight (the list is taller than a small window).
+   const types = el.createDiv({ cls: 'buba-base-new-prop-types' });
+@@ -1847,7 +1847,7 @@
+         row.querySelector<HTMLElement>('.buba-base-menu-action')?.click();
+       });
+     }
+-    const add = optionNameInput(list);
++    const add = optionNameInput(list, 'label');
+     // After an option is added the menu re-renders: the cursor goes back to the field to type the next one.
+     if (refocusAddOption) {
+       refocusAddOption = false;
+diff --git a/src/platform/bases/ui/popover.css b/src/platform/bases/ui/popover.css
+--- a/src/platform/bases/ui/popover.css
++++ b/src/platform/bases/ui/popover.css
+@@ -590,7 +590,8 @@
+ }
+ /*                                                                */
+ .buba-base-pop > .buba-base-picker-input,
+-.buba-base-field-options > .buba-base-picker-input {
++.buba-base-field-options > .buba-base-picker-input,
++.buba-base-status-add > .buba-base-picker-input {
+   height: var(--buba-row);
+   margin-bottom: var(--buba-gap);
+   background: var(--buba-field) !important;
+@@ -1149,8 +1150,32 @@
+   padding: 0 var(--buba-pad);
+   background: transparent !important;
+ }
++/* Match the grip, mark and name columns of the options, including groups with no options yet. */
++.buba-base-status-add {
++  position: relative;
++  --mark-start: calc(var(--buba-pad) + var(--buba-icon) + var(--buba-gap-pair));
++}
+ .buba-base-pop.mod-sheet .buba-base-status-add {
+-  padding: 0;
++  --mark-start: calc(var(--buba-pad) + var(--buba-icon-small) + var(--buba-gap-pair));
++}
++.buba-base-status-add:has(> input:placeholder-shown)::before {
++  content: '+';
++  position: absolute;
++  inset-inline-start: var(--mark-start);
++  width: var(--buba-status);
++  line-height: var(--buba-row);
++  text-align: center;
++  color: var(--text-faint);
++  font-size: var(--buba-size);
++  pointer-events: none;
++}
++.buba-base-pop.mod-sheet .buba-base-status-add::before {
++  line-height: var(--buba-choice-height);
++  font-size: 16px;
++}
++.buba-base-pop .buba-base-status-add > input.buba-base-option-control {
++  padding-inline-start: calc(var(--mark-start) + var(--buba-status) + var(--buba-gap-pair));
++  min-width: 0;
+ }
+ /* «Another date…» of a row's left swipe (swipe.ts): the date across the sheet, the whole year seen (R7-8). */
+ .buba-base-pop .buba-base-swipe-date {
+diff --git a/src/platform/bases/ui/status.css b/src/platform/bases/ui/status.css
+--- a/src/platform/bases/ui/status.css
++++ b/src/platform/bases/ui/status.css
+@@ -236,10 +236,6 @@
+ body.is-phone .buba-base-row .buba-base-nest > button.buba-base-nest-arrow {
+   background: transparent;
+ }
+-/* The arrow is the shared fold triangle (src/platform/ui/fold-mark.ts): it turns by `is-folded`. */
+-.buba-base-status-add {
+-  padding: 2px 6px;
+-}
+ /* A chosen row's properties stand right, as the rows below; the "unlink" button follows them, and the rows below
+    keep the same slot for "link", so all the properties end at one edge (review 4, NEW-9). */
+ .buba-base-rel-props + .buba-base-more {

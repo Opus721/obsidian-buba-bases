@@ -1,0 +1,17 @@
+.buba-portable-view .buba-base-tables{display:flex;align-items:center;gap:var(--buba-gap)}
+.buba-portable-view .buba-base-tables:empty{display:none}
+.buba-portable-icon-option{display:inline-flex;margin-inline-end:var(--size-4-2);vertical-align:middle}
+.buba-portable-view .buba-base-add-property{flex:0 0 40px;padding:0;align-self:stretch;justify-content:center;height:auto}
+.menu.buba-portable-column-menu{width:min(280px,100vw);padding:8px;box-sizing:border-box}
+.menu.buba-portable-column-menu .menu-item{min-height:32px}
+.buba-portable-column-menu .buba-column-heading{padding:6px 8px;color:var(--text-muted);font-size:var(--font-ui-smaller)}
+.buba-portable-column-menu .buba-column-name{padding:4px 8px 10px;display:flex;gap:4px}
+.buba-column-name input{width:100%;min-width:0}
+body.is-phone .menu.buba-portable-column-menu{width:100%;padding:12px}
+body.is-phone .menu.buba-portable-column-menu .menu-item{min-height:40px}
+.buba-portable-view .buba-base-card-subitems.buba-relation-chips {
+  flex-wrap: wrap;
+}
+.buba-portable-view .buba-base-card-subitems > .buba-base-rel {
+  max-width: 100%;
+}

@@ -1,0 +1,49 @@
+/* Keep the existing chips intact while giving plain filter labels a line that can ellipsize. */
+body:not(.is-mobile) .buba-portable-popover.buba-filter:not(.mod-sheet) .buba-filter-btn-text:not(:has(> *)) {
+  display: block;
+}
+
+body:not(.is-mobile) .buba-portable-popover.buba-filter:not(.mod-sheet) .buba-filter-btn-text > span:not([class]) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 480px) {
+  body:not(.is-mobile) .buba-portable-popover.buba-filter:not(.mod-sheet) .buba-filter-main:has(> .buba-filter-property) {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  body:not(.is-mobile) .buba-portable-popover.buba-filter:not(.mod-sheet) :is(.buba-filter-property, .buba-filter-condition) {
+    display: flex;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  body:not(.is-mobile) .buba-portable-popover.buba-filter:not(.mod-sheet) .buba-filter-property > .mod-prop {
+    flex: 1 1 0;
+  }
+
+  body:not(.is-mobile) .buba-portable-popover.buba-filter:not(.mod-sheet) .buba-filter-condition {
+    flex-wrap: wrap;
+  }
+
+  body:not(.is-mobile) .buba-portable-popover.buba-filter:not(.mod-sheet) .buba-filter-condition > .mod-op {
+    flex: 0 1 auto;
+    max-width: 100%;
+  }
+
+  body:not(.is-mobile) .buba-portable-popover.buba-filter:not(.mod-sheet) .buba-filter-value {
+    flex-basis: 8em;
+  }
+
+  body:not(.is-mobile) .buba-portable-popover.buba-filter:not(.mod-sheet) .buba-filter-value.mod-none {
+    display: none;
+  }
+
+  body:not(.is-mobile) .buba-portable-popover.buba-filter:not(.mod-sheet) .buba-filter-line:has(> .buba-filter-main > .buba-filter-property) > .buba-filter-more {
+    align-self: start;
+    margin-top: 2px;
+  }
+}

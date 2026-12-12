@@ -1,0 +1,17 @@
+@scope (.buba-portable-record) {
+  .buba-portable-record-editor-status {
+    color: var(--text-error);
+  }
+  .buba-portable-record-editor-status:empty {
+    display: none;
+  }
+  .buba-portable-record-preview {
+    overflow-wrap: anywhere;
+  }
+  .buba-portable-record-preview [data-archive-member][role='button'] > img {
+    cursor: zoom-in;
+  }
+  .buba-portable-record-preview li.task-list-item[data-task='x' i] {
+    text-decoration: none;
+  }
+}

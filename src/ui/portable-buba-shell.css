@@ -1,0 +1,74 @@
+/* Layout boundaries of a portable FileView. Buba supplies the contents of the header and the view. */
+.view-content.buba-portable-view {
+  padding: 0;
+  overflow: auto;
+}
+.view-content.buba-portable-view.buba-portable-shell {
+  /* The native Bases leaf supplies this inset to its .bases-view. */
+  --bases-view-padding: 0 0 60px;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+/* The core Bases view uses the host's standard 8px toolbar inset. */
+body:not(.is-phone) .buba-portable-view > .bases-header:not([data-buba-fit='4']) {
+  padding-inline: var(--size-4-2);
+}
+.buba-portable-shell > .buba-portable-status {
+  flex: none;
+  padding-inline: var(--buba-pad);
+}
+.buba-portable-status:empty {
+  display: none;
+}
+.buba-portable-shell > .buba-portable-layout-host {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  box-sizing: border-box;
+  overflow: auto;
+}
+
+/* An option editor keeps the standard group gap after its default action on a phone as well. */
+.buba-base-option-editor.mod-sheet > .buba-base-picker-input + .buba-base-pop-row + .buba-base-pop-section {
+  margin-block-start: var(--buba-gap-group);
+}
+
+/* The desktop selection bar keeps the original icon buttons when the labels no longer fit. */
+@container buba-base-host (max-width: 600px) {
+  .buba-portable-view .buba-base-select-bar {
+    max-width: calc(100% - var(--buba-base-select-left, var(--buba-base-gutter)) - var(--buba-gap));
+  }
+  .buba-portable-view .buba-base-select-bar .buba-base-select-btn:not(.mod-icon) {
+    justify-content: center;
+    width: var(--buba-button);
+    padding: 0;
+  }
+  .buba-portable-view .buba-base-select-label {
+    display: none;
+  }
+}
+
+.buba-portable-view .buba-base-select-count-short {
+  display: none;
+}
+@container buba-base-host (max-width: 280px) {
+  .buba-portable-view .buba-base-select-bar {
+    gap: var(--size-2-1);
+  }
+  .buba-portable-view .buba-base-select-count {
+    padding-inline: var(--buba-gap);
+  }
+  .buba-portable-view .buba-base-select-count-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .buba-portable-view .buba-base-select-count-short {
+    display: inline;
+  }
+}
