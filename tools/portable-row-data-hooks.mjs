@@ -189,11 +189,11 @@ export function patchPortableRowData(filename,source){
     change("      if (isImage(f) || hasPreview(f)) renderThumb(db.app, row, f, 'buba-base-thumb is-small');",
       "      if (isImage(f) || hasPreview(f)) renderThumb(db.app, row, f, 'buba-base-thumb is-small', db);");
     change("        pop.close();\n        openFile(db.app, f, files);",
-      "        pop.close();\n        if (db.portable) void db.portable.openAttachment(f);\n        else openFile(db.app, f, files);");
+      "        pop.close();\n        if (db.portable) void db.portable.openAttachment(f, { editable: !readOnly });\n        else openFile(db.app, f, files);");
     change("          pop.close();\n          openFile(db.app, f, files);",
-      "          pop.close();\n          if (db.portable) void db.portable.openAttachment(f);\n          else openFile(db.app, f, files);");
+      "          pop.close();\n          if (db.portable) void db.portable.openAttachment(f, { editable: !readOnly });\n          else openFile(db.app, f, files);");
     change("        if (canDownload()) {\n          menuRow(m.el, { icon: 'download'",
-      "        if (!db.portable && canDownload()) {\n          menuRow(m.el, { icon: 'download'");
+      "        if (db.portable) menuRow(m.el, { icon: 'download', label: t('download') }, () => {\n          m.close();\n          pop.close();\n          void db.portable.openAttachment(f, { save: true });\n        });\n        if (!db.portable && canDownload()) {\n          menuRow(m.el, { icon: 'download'");
     change("          void removeFile(db, file, prop, f).then(() => window.setTimeout(render, 150));",
       `          void removeFile(db, file, prop, f).then(() => {
             if (db.portable) pop.close();

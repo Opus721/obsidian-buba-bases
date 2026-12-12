@@ -15867,6 +15867,7 @@ function editInPlace(ctx, row, text, th, m2, autofocus = true) {
     cancel: back
   });
 }
+import {attachmentSaveMenu} from './attachment-open.mjs';
 function files(parent, host, paths, shown2 = COMMENT_FILES_MAX) {
   const box = parent.createDiv({ cls: "buba-cmsg-files" });
   const vault = host.plugin.app.vault;
@@ -15874,14 +15875,18 @@ function files(parent, host, paths, shown2 = COMMENT_FILES_MAX) {
     const file = host.attachmentInfo?.(path);
     const card = box.createDiv({
       cls: "buba-cmsg-file" + (file ? "" : " is-missing"),
-      attr: { role: "button", tabindex: 0, "aria-label": path }
+      attr: { role: "button", tabindex: 0, "aria-label": host.attachmentName?.(path) ?? path }
     });
     if (!(file && host.paintAttachmentThumbnail?.(card, path)))
       setIcon10(card.createDiv({ cls: "buba-cmsg-file-icon" }), fileIcon(host.attachmentName?.(path) ?? path));
     const label = card.createDiv({ cls: "buba-cmsg-file-label" });
     label.createDiv({ cls: "buba-cmsg-file-name", text: host.attachmentName?.(path) ?? path.split("/").pop() ?? path });
     if (file) label.createDiv({ cls: "buba-cmsg-file-size", text: size(file.stat.size) });
-    if (file && host.openFile) card.addEventListener("click", () => host.openFile(file.path));
+    if (file && host.openFile) {
+      card.addEventListener("keydown", (event) => activatePageControl(event, card));
+      card.addEventListener("click", () => host.openFile(file.path));
+      if (host.saveFile) card.addEventListener("contextmenu", (event) => attachmentSaveMenu(event, () => host.saveFile(file.path)));
+    }
   }
   if (paths.length > shown2) {
     const more2 = box.createDiv({
@@ -20145,8 +20150,9 @@ files_fn = function(val, id) {
     tile.addEventListener("keydown", (event) => activatePageControl(event, tile));
     tile.addEventListener("click", (event) => {
       event.stopPropagation();
-      void db.portable.openAttachment(f2);
+      void db.portable.openAttachment(f2, { editable: !locked });
     });
+    tile.addEventListener("contextmenu", (event) => attachmentSaveMenu(event, () => db.portable.openAttachment(f2, { save: true })));
     if (locked) continue;
     const x2 = tile.createDiv({
       cls: "buba-base-page-file-remove clickable-icon",

@@ -3,7 +3,9 @@ import {planBodyMarkdown,checkedAttachmentMember} from '../model/body-attachment
 import {taskMarker} from '../model/body-tasks.mjs';
 import {attachmentByMember} from '../storage/attachment-import.mjs';
 import {PortableMarkdown} from '../model/released-markdown-blocks.mjs';
-import {archiveAttachmentBlob,openArchiveAttachment,releaseMedia,ATTACHMENT_PREVIEW_LIMIT_BYTES} from './attachments.mjs';
+import {archiveAttachmentBlob,openArchiveAttachment} from './attachments.mjs';
+import {attachmentSaveMenu,releaseMedia} from './attachment-open.mjs';
+import {attachmentMediaKind,ATTACHMENT_PREVIEW_LIMIT_BYTES} from './attachment-open-policy.mjs';
 
 // Render the fragment without involving vault Markdown post-processors. The only media nodes
 // that ever get a source are added after a document-scoped archive member is verified below.
@@ -88,10 +90,10 @@ export async function renderBodyMarkdown({app,container,component,markdown,conte
       const button=doc.createElement('button');
       button.type='button';button.textContent=ref.label||filename;button.className='buba-base-file-chip';
       button.setAttribute('aria-label',filename);
-      const open=()=>openArchiveAttachment({app,...context,signal:abort.signal},ref.member).catch(e=>new Notice(e.message));
-      button.onclick=open;
-      const ext=filename.split('.').pop().toLowerCase();
-      const kind=/^(png|jpe?g|gif|webp|avif|bmp)$/.test(ext)?'img':/^(mp4|webm|mov)$/.test(ext)?'video':/^(mp3|wav|m4a|ogg|flac)$/.test(ext)?'audio':null;
+      const open=options=>openArchiveAttachment({app,...context,signal:abort.signal},ref.member,options).catch(e=>new Notice(e.message));
+      const save=event=>attachmentSaveMenu(event,()=>open({save:true}));
+      button.onclick=()=>open();button.oncontextmenu=save;
+      const kind=attachmentMediaKind(filename);
       if(!ref.embed||!kind||meta.bytes>ATTACHMENT_PREVIEW_LIMIT_BYTES){slot.replaceChildren(button);return;}
       if(!resources.has(ref.member))resources.set(ref.member,(async()=>{
         const blob=await archiveAttachmentBlob(context,ref.member,abort.signal);
@@ -106,10 +108,16 @@ export async function renderBodyMarkdown({app,container,component,markdown,conte
         media.alt=dimensions||!ref.label?filename:ref.label;
         if(dimensions){media.width=Number(dimensions[1]);if(dimensions[2])media.height=Number(dimensions[2]);}
       }else{media.controls=true;playback.add(media);}
-      media.style.maxWidth='100%';media.src=url;slot.replaceChildren(media);
+      media.addEventListener('error',()=>{
+        if(abort.signal.aborted)return;
+        slot.removeAttribute('role');slot.removeAttribute('tabindex');slot.removeAttribute('aria-label');
+        slot.onclick=null;slot.onkeydown=null;slot.oncontextmenu=null;
+        slot.replaceChildren(button);
+      },{once:true});
+      media.style.maxWidth='100%';slot.replaceChildren(media);media.src=url;
       if(kind==='img'){
         slot.setAttribute('role','button');slot.tabIndex=0;slot.setAttribute('aria-label',filename);
-        slot.onclick=open;
+        slot.onclick=()=>open();slot.oncontextmenu=save;
         slot.onkeydown=event=>{if(['Enter',' '].includes(event.key)){event.preventDefault();open();}};
       }
     }catch(error){if(!abort.signal.aborted){slot.textContent='Вложение недоступно · '+ref.member;slot.title=error.message;}}

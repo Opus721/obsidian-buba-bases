@@ -9,7 +9,7 @@ import {bindRecordAttachmentInput} from './record-attachment-input.mjs';
 import {bodyTypingScroll} from './released-record-ui.mjs';
 import {insertionRanges,markdownBlockEditing,recordEditorText} from './released-record-editor.mjs';
 import {recordTaskMarkers} from './record-task-markers.mjs';
-import {releaseMedia} from './attachments.mjs';
+import {releaseMedia} from './attachment-open.mjs';
 
 const notice=error=>new Notice(error?.message??String(error));
 const noop=()=>{};

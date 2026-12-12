@@ -1,0 +1,50 @@
+.buba-attachment-preview .buba-attachment-content > :is(img, video) {
+  display: block;
+  margin-inline: auto;
+  max-width: 100%;
+  max-height: 65vh;
+  object-fit: contain;
+}
+
+.buba-attachment-preview .buba-attachment-content > audio {
+  width: 100%;
+}
+
+.buba-attachment-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--size-4-3);
+}
+
+.buba-attachment-preview input[type='text'] {
+  width: 100%;
+}
+
+.buba-attachment-refresh {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--size-4-2);
+  padding: var(--size-4-2);
+  color: var(--text-muted);
+}
+
+.buba-attachment-content > pre {
+  max-height: 65vh;
+  white-space: pre-wrap;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.buba-attachment-preview .buba-attachment-actions {
+  align-items: center;
+  gap: var(--size-4-2);
+}
+
+.buba-attachment-recovery-path {
+  display: block;
+  user-select: text;
+  overflow-wrap: anywhere;
+  margin-block: var(--size-4-2);
+}

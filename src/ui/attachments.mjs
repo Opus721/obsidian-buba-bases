@@ -1,132 +1,16 @@
 import {FuzzySuggestModal,Menu,Modal,Notice,setIcon} from 'obsidian';
-import {openDocument,readRow} from '../model/document.mjs';
+import {readRow} from '../model/document.mjs';
 import {attachmentImportLimit} from '../model/attachment-limits.mjs';
-import {fileIO} from '../storage/mobile-session.mjs';
-import {assetMember,inspectAttachmentSource,readAsset,attachmentByMember,verifiedMemberBytes,verifyAsset} from '../storage/attachment-import.mjs';
-import {memberBounds,readJson} from '../storage/zip-store.mjs';
+import {assetMember,inspectAttachmentSource,readAsset,attachmentByMember,verifyAsset} from '../storage/attachment-import.mjs';
+import {readJson} from '../storage/zip-store.mjs';
 import {placeRecordModal} from './record-frame.mjs';
 import {uiText} from './ui-language.mjs';
+import {mediaBlob,openAttachment} from './attachment-open.mjs';
+import {attachmentMediaKind} from './attachment-open-policy.mjs';
 
-const TYPES={
-  png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',avif:'image/avif',bmp:'image/bmp',
-  mp3:'audio/mpeg',wav:'audio/wav',m4a:'audio/mp4',ogg:'audio/ogg',flac:'audio/flac',
-  mp4:'video/mp4',webm:'video/webm',mov:'video/quicktime'
-};
 const mib=1024*1024;
-export const ATTACHMENT_PREVIEW_LIMIT_BYTES=200*mib;
 const notify=error=>new Notice(error.message||String(error));
 
-async function verifiedSnapshotBlob(snapshot,state,member,meta,type,signal){
-  const source=fileIO(snapshot),reopened=await openDocument(source);
-  if(reopened.doc.head!==state.doc.head||reopened.doc.id!==state.doc.id)throw Error('Документ изменился. Откройте текущую версию.');
-  const verified=await attachmentByMember(source,reopened,member);
-  if(verified.sha256!==meta.sha256||verified.bytes!==meta.bytes||verified.crc32!==meta.crc32)throw Error('Вложение изменилось.');
-  for await(const _ of verifiedMemberBytes(source,reopened,member)){signal.throwIfAborted();}
-  const range=await memberBounds(source,reopened.archive.entries.get(member),member);
-  return snapshot.slice(range.start,range.start+range.length,type);
-}
-
-async function mediaBlob(io,state,id,meta,signal){
-  if(meta.bytes>ATTACHMENT_PREVIEW_LIMIT_BYTES)throw Error('Файл превышает лимит предпросмотра 200 МиБ.');
-  const type=TYPES[meta.name.split('.').pop().toLowerCase()]||'application/octet-stream';
-  const member=meta.member??assetMember(id);
-  if(io.blob)return verifiedSnapshotBlob(io.blob,state,member,meta,type,signal);
-  const bytes=verifiedMemberBytes(io,state,member);
-  const stream=new ReadableStream({
-    async pull(controller){
-      try{
-        if(signal.aborted)throw Error('Предпросмотр закрыт');
-        const next=await bytes.next();
-        if(next.done)controller.close();else controller.enqueue(next.value);
-      }catch(error){await bytes.return();controller.error(error);}
-    },
-    cancel(){return bytes.return();}
-  });
-  return new Response(stream,{headers:{'Content-Type':type}}).blob();
-}
-export function releaseMedia(element){
-  if(!element?.matches('audio, video'))return;
-  element.pause();element.removeAttribute('src');element.load();
-}
-
-function addDownloadLink(modal,url,name){
-  const download=modal.contentEl.createEl('a',{text:uiText('Save attachment','Сохранить вложение'),href:url});
-  download.download=name;
-}
-
-function offerLargeDownload(modal,{io,state,member,meta,signal,downloadBlob}){
-  const {contentEl}=modal,snapshot=io.blob;
-  const status=contentEl.createEl('p',{text:uiText('This file exceeds 200 MiB. You can save it separately.','Файл больше 200 МиБ. Его можно сохранить отдельно.'),attr:{role:'status'}});
-  const pathLabel=uiText('Absolute path to the new file','Абсолютный путь нового файла');
-  const target=snapshot?null:contentEl.createEl('input',{type:'text',attr:{'aria-label':pathLabel,placeholder:pathLabel}});
-  const button=contentEl.createEl('button',{
-    text:snapshot?uiText('Prepare download','Подготовить скачивание'):uiText('Save attachment','Сохранить вложение'),cls:'mod-cta',attr:{type:'button'}
-  });
-  button.onclick=async()=>{
-    if(button.disabled||signal.aborted)return;
-    button.disabled=true;
-    try{
-      if(snapshot){
-        status.setText(uiText('Verifying attachment…','Проверяется вложение…'));
-        const blob=await verifiedSnapshotBlob(snapshot,state,member,meta,'application/octet-stream',signal);
-        if(signal.aborted)return;
-        downloadBlob(blob);
-        button.remove();
-        status.setText(uiText('Attachment verified.','Вложение проверено.'));
-      }else{
-        const {resolveAbsolutePath}=await import('../storage/desktop-file.cjs');
-        const path=resolveAbsolutePath(target.value.trim());
-        if(!path)throw Error(uiText('Enter the absolute path to a new file.','Укажите абсолютный путь нового файла.'));
-        status.setText(uiText('Verifying and saving attachment…','Проверяется и сохраняется вложение…'));
-        const {exportDesktopAttachment}=await import('../storage/desktop-attachments.mjs');
-        await exportDesktopAttachment(io,state,member,path,{signal});
-        if(!signal.aborted)status.setText(uiText('Attachment saved.','Вложение сохранено.'));
-      }
-    }catch(error){
-      if(!signal.aborted)status.setText(error.code==='EEXIST'?uiText('A file already exists at this path. Choose another path.','Файл уже существует. Укажите другой путь.'):error.message);
-    }finally{
-      if(!signal.aborted)button.disabled=false;
-    }
-  };
-}
-
-async function showPreview({app,io,state,signal,document,cell,suspendInlineMedia},id,meta){
-  if(signal?.aborted)return;
-  const modal=placeRecordModal(new Modal(app),document??cell?.ownerDocument);
-  let closed=false,url,media,resumeInline;
-  const cancel=new AbortController();
-  modal.titleEl.setText(meta.name);
-  const closeOnAbort=()=>modal.close();
-  modal.onClose=()=>{
-    signal?.removeEventListener('abort',closeOnAbort);closed=true;cancel.abort();
-    releaseMedia(media);if(url)URL.revokeObjectURL(url);resumeInline?.();
-  };
-  signal?.addEventListener('abort',closeOnAbort,{once:true});
-  if(meta.bytes>ATTACHMENT_PREVIEW_LIMIT_BYTES){
-    offerLargeDownload(modal,{io,state,member:meta.member??assetMember(id),meta,signal:cancel.signal,
-      downloadBlob:blob=>{url=URL.createObjectURL(blob);addDownloadLink(modal,url,meta.name);}});
-    modal.open();
-    return;
-  }
-  modal.contentEl.createEl('p',{text:uiText('Verifying attachment…','Проверяется вложение…')});
-  modal.open();
-  try{
-    const blob=await mediaBlob(io,state,id,meta,cancel.signal);
-    if(closed)return;
-    url=URL.createObjectURL(blob);
-    modal.contentEl.empty();
-    const kind=blob.type.split('/')[0];
-    if(['image','video','audio'].includes(kind)){
-      if(kind==='video')resumeInline=suspendInlineMedia?.();
-      media=modal.contentEl.createEl(kind==='image'?'img':kind);
-      if(kind==='image')media.alt=meta.name;else media.controls=true;
-      media.style.maxWidth='100%';media.style.maxHeight='65vh';media.src=url;
-    }
-    addDownloadLink(modal,url,meta.name);
-  }catch(error){
-    if(!closed){modal.contentEl.empty();modal.contentEl.createEl('p',{text:error.message});}
-  }
-}
 async function linkPicker(options){
   const {app,io,state,row,field,tableId,change}=options;
   const modal=new Modal(app);modal.titleEl.setText('Прикрепить из этой базы');
@@ -162,11 +46,12 @@ export function renderAttachmentCell(options){
     const name=button.createSpan({text:'…'});
     readAsset(io,state,id).then(meta=>{
       name.setText(meta.name);button.setAttribute('aria-label',meta.name);
-      const open=()=>showPreview(options,id,meta).catch(notify);
+      const open=()=>openAttachment(options,id,meta).catch(notify);
       button.onclick=event=>{
         event.stopPropagation();
         const menu=new Menu();
         menu.addItem(item=>item.setTitle('Открыть вложение').setIcon('eye').onClick(open));
+        menu.addItem(item=>item.setTitle(uiText('Save attachment','Сохранить вложение')).setIcon('download').onClick(()=>openAttachment(options,id,meta,{save:true}).catch(notify)));
         if(editable)menu.addItem(item=>item.setTitle('Убрать из этой ячейки').setIcon('unlink').onClick(()=>change({op:'attachment.unlink',tableId,rowId:row.id,fieldId:field.id,assetId:id}).catch(notify)));
         const rect=button.getBoundingClientRect();menu.showAtPosition({x:rect.left,y:rect.bottom},button.ownerDocument);
       };
@@ -195,9 +80,9 @@ export function renderAttachmentCell(options){
 export function createCommentAttachmentHooks({app,tableId='main',rowId,current,importFile}){
   async function resolveMember(path){
     if(typeof path!=='string'||!path.startsWith('attachments/'))throw Error('Недопустимый путь вложения');
-    const id=path.slice('attachments/'.length),context=await current();
+    const context=await current();
     const meta=await attachmentByMember(context.io,context.state,path);
-    return {id,meta,context};
+    return {id:meta.assetId,meta,context};
   }
   return {
     async attachCommentFiles(files){
@@ -228,9 +113,9 @@ export function createCommentAttachmentHooks({app,tableId='main',rowId,current,i
         picker.open();
       });
     },
-    async openCommentFile(path){
+    async openCommentFile(path,options){
       const {id,meta,context}=await resolveMember(path);
-      await showPreview({app,...context},id,meta);
+      await openAttachment({app,...context},id,meta,options);
     }
   };
 }
@@ -239,17 +124,17 @@ export async function archiveAttachmentBlob(context,member,signal){
   const meta=await attachmentByMember(context.io,context.state,member);
   return mediaBlob(context.io,context.state,meta.assetId,meta,signal);
 }
-export async function openArchiveAttachment(context,member){
+export async function openArchiveAttachment(context,member,options){
   const meta=await attachmentByMember(context.io,context.state,member);
-  return showPreview(context,meta.assetId,meta);
+  return openAttachment(context,meta.assetId,meta,options);
 }
 
 // Native row layouts render synchronously. Load names for the visible rows before drawing, then
 // verify image content when a thumbnail needs it. Object URLs belong to this draw only.
-export function createPortableAttachmentHooks({app,io,state,table,active,change,importFile,continueUpload,document,suspendInlineMedia}){
+export function createPortableAttachmentHooks({app,io,state,table,active,change,importFile,continueUpload,document,editable,suspendInlineMedia}){
   const meta=new Map(),images=new Map(),urls=new Set();
   const scope=new AbortController();
-  const context={app,io,state,document,signal:scope.signal,suspendInlineMedia};
+  const context={app,io,state,document,editable,signal:scope.signal,suspendInlineMedia};
   const live=()=>!scope.signal.aborted&&active();
   const fields=table.fields.filter(field=>field.type==='files');
   let thumbnailBytes=0;
@@ -279,7 +164,7 @@ export function createPortableAttachmentHooks({app,io,state,table,active,change,
   }
   function thumbnail(file,slot,asset){
     const data=asset?.meta;
-    if(!live()||!data||!TYPES[file.extension.toLowerCase()]?.startsWith('image/')||data.bytes>8*mib)return false;
+    if(!live()||!data||attachmentMediaKind(file.name)!=='img'||data.bytes>8*mib)return false;
     if(!images.has(asset.id)){
       if(thumbnailBytes+data.bytes>24*mib)return false;
       thumbnailBytes+=data.bytes;
@@ -362,7 +247,7 @@ export function createPortableAttachmentHooks({app,io,state,table,active,change,
   }
   return {
     meta,preload,thumbnail,
-    open:(_file,{id,meta})=>showPreview(context,id,meta).catch(notify),
+    open:(_file,{id,meta},options)=>openAttachment({...context,editable:options?.editable??editable},id,meta,options).catch(notify),
     upload,
     async unlink(row,field,assetId){
       requireLive();

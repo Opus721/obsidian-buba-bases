@@ -21,6 +21,7 @@ import {askName} from './view-settings.mjs';
 import {baseColorCss} from '../model/base-settings.mjs';
 import {openGraphSettings} from './graph-cell.mjs';
 import {createPortableAttachmentHooks} from './attachments.mjs';
+import {attachmentCommitMatches,attachmentRefreshBlocked,attachmentRefreshMessage,registerAttachmentOpening,rememberAttachmentOrigin,watchAttachmentCommits} from './attachment-open-desktop.mjs';
 import {openRecordPage,registerRecordEditor} from './record-page.mjs';
 import {getPeopleOrder,listPeople} from '../model/people.mjs';
 import {listTables,getTable,graphValue} from '../model/graph.mjs';
@@ -49,8 +50,70 @@ function usesDesktopFiles(app){
   return Platform.isDesktopApp && !Platform.isMobile && !app.isMobile && !document.body.classList.contains('is-mobile');
 }
 
+function openDesktopAttachment(path){
+  const {shell}=require('electron');
+  if(typeof shell?.openPath!=='function')throw Error(uiText('The default app is unavailable.','Приложение по умолчанию недоступно.'));
+  return shell.openPath(path);
+}
+
+function showAttachmentRecovery(app,{localPath,error,message}){
+  const doc=app.workspace.containerEl.ownerDocument,fragment=doc.createDocumentFragment();
+  fragment.createDiv({text:uiText('An external attachment copy is available for recovery.','Сохранена внешняя копия вложения для восстановления.')});
+  fragment.createDiv({text:error?.message??message});
+  fragment.createEl('code',{cls:'buba-attachment-recovery-path',text:localPath});
+  const copy=fragment.createEl('button',{text:uiText('Copy path','Скопировать путь'),type:'button'});
+  copy.onclick=event=>{
+    event.stopPropagation();
+    void doc.defaultView.navigator.clipboard.writeText(localPath).then(()=>{
+      copy.setText(uiText('Path copied','Путь скопирован'));
+    }).catch(error=>new Notice(error.message));
+  };
+  new Notice(fragment,0);
+}
+
 class PortableView extends FileView{
   origins=new WeakMap();
+  constructor(leaf){
+    super(leaf);
+    this.register(watchAttachmentCommits(this.app,event=>{
+      if(!attachmentCommitMatches(this.app,this.io,this.state,event))return;
+      this.externalAttachment=event;
+      this.showAttachmentRefresh();
+      return this.refreshExternalAttachment();
+    }));
+  }
+  attachmentRefreshBlocked(){
+    return this.saving||attachmentRefreshBlocked(this.shell?.parent);
+  }
+  showAttachmentRefresh(){
+    const container=this.shell?.status;
+    if(!container||!this.externalAttachment||container.querySelector('.buba-attachment-refresh'))return;
+    if(!attachmentCommitMatches(this.app,this.io,this.state,this.externalAttachment)){this.externalAttachment=null;return;}
+    attachmentRefreshMessage(container,async()=>{
+      if(!await this.refreshExternalAttachment()&&this.attachmentRefreshBlocked())
+        new Notice(uiText('Finish the current edit before refreshing.','Завершите текущую правку перед обновлением.'));
+    });
+  }
+  async refreshExternalAttachment(){
+    if(this.externalAttachmentTask)return this.externalAttachmentTask;
+    const io=this.io;
+    const task=this.externalAttachmentTask=(async()=>{
+      while(this.io===io&&this.externalAttachment){
+        const event=this.externalAttachment,state=this.state;
+        const canReplace=()=>this.io===io&&this.state===state&&this.externalAttachment===event&&!this.attachmentRefreshBlocked();
+        if(!canReplace())return false;
+        let rendered;
+        try{rendered=await this.draw(canReplace);}
+        catch(error){new Notice(error.message);return false;}
+        if(this.externalAttachment!==event)continue;
+        if(!rendered)return false;
+        this.externalAttachment=null;
+        this.shell?.status.querySelector('.buba-attachment-refresh')?.remove();
+      }
+      return this.io===io;
+    })();
+    try{return await task;}finally{if(this.externalAttachmentTask===task)this.externalAttachmentTask=null;}
+  }
   getViewType(){return VIEW;}
   drafts(path,container=this.contentEl){
     const reload=async()=>{
@@ -124,6 +187,7 @@ class PortableView extends FileView{
     this.portableProjectionCache=null;this.menuContext=null;
     this.io=null;this.openedPath=null;this.state=null;this.mobileMode=null;this.mobileHandle=null;
     this.snapshot=null;this.projection=null;this.recordSession=null;
+    this.externalAttachment=null;this.externalAttachmentTask=null;
     session?.abort();
     if(io?.close)await io.close();
   }
@@ -136,13 +200,14 @@ class PortableView extends FileView{
     this.contentEl.createEl('p',{text:'Buba Bases · '+err.message});
     if(this.file)this.drafts(this.file.path);
   }
-  draw(){
+  draw(canReplace){
     const io=this.io;
-    return io?.duringRead?io.duringRead(()=>this.drawContents(io)):this.drawContents(io);
+    const read=()=>this.drawContents(io,canReplace);
+    return io?.duringRead?io.duringRead(read):read();
   }
-  async drawContents(io){
+  async drawContents(io,canReplace){
     const file=this.file;
-    if(this.io!==io)return;
+    if(this.io!==io||canReplace&&!canReplace())return;
     if(!file||!io)return;
     if(this.openedPath!==file.path)return this.onLoadFile(file);
     const token=this.paint=(this.paint||0)+1;
@@ -158,6 +223,8 @@ class PortableView extends FileView{
     if(this.io!==io||this.paint!==token||this.file?.path!==path)return;
     requireInterpretableDocument(state);
     this.origins.set(state,{path,stamp});
+    if(desktop)rememberAttachmentOrigin(this.app,state,{io,path:this.app.vault.adapter.getFullPath(path),stamp,
+      actor:()=>humanActor(this.app,path,io,state)});
     this.snapshot={io,state,stamp};
     if(this.documentPath!==path||this.documentId!==state.doc.id){
       this.viewIdentity?.sortDropScope?.pending?.abort();
@@ -172,7 +239,7 @@ class PortableView extends FileView{
     const view=projectViewForDisplay(table,storedView);
     this.viewId=view.id;
     const fields=view.columns.map(id=>table.fields.find(f=>f.id===id));
-    this.state=state;
+    if(!canReplace)this.state=state;
     if(this.peopleCache?.head!==state.doc.head){
       const order=await getPeopleOrder(io,state);
       this.peopleCache={head:state.doc.head,order,items:await listPeople(io,state,{archived:true,order})};
@@ -242,7 +309,7 @@ class PortableView extends FileView{
       };
       return io.duringRead?io.duringRead(read):read();
     }
-    await this.mountContents({file,path,io,state,table,view:subitemsForView(table,view),fields,tables,
+    return this.mountContents({file,path,io,state,table,view:subitemsForView(table,view),fields,tables,canReplace,
       rows:initial,supportRows:supportRows??initial,value,ids,registered,ranks,total,fresh,loadRows,completeRows,
       diagnostic:projection?.diagnostic});
   }
@@ -251,7 +318,7 @@ class PortableView extends FileView{
     this.editor=null;
   }
   async mountContents(options){
-    const {file,path,io,state,table,view,fields,tables,rows,supportRows,value,ids,registered,total,fresh,diagnostic,loadRows,completeRows}=options;
+    const {file,path,io,state,table,view,fields,tables,rows,supportRows,value,ids,registered,total,fresh,diagnostic,loadRows,completeRows,canReplace}=options;
     const app=this.app;
     const writableTransport=usesDesktopFiles(app)||Boolean(this.mobileMode);
     const canEditDocument=writableTransport&&!state.readOnly;
@@ -272,7 +339,8 @@ class PortableView extends FileView{
     const configure=settings=>mutate({op:'view.configure',viewId:view.id,settings});
     const people=this.peopleCache?.head===state.doc.head?this.peopleCache.items:[];
     const actorId=people.length?(await humanActor(app,path,io,state)).id:null;
-    const attachment=createPortableAttachmentHooks({app,io,state,table,active,change:mutate,
+    const attachment=createPortableAttachmentHooks({app,io,state,table,active:()=>active()||Boolean(canReplace&&fresh()&&canReplace()),
+      document:this.contentEl.ownerDocument,editable,change:mutate,
       importFile:(operation,file)=>this.importFile(operation,file,state),
       continueUpload:async(before,result)=>{
         const here=()=>this.file===file&&file.path===path&&this.tableId===table.id&&this.viewId===view.id;
@@ -285,7 +353,8 @@ class PortableView extends FileView{
       },
     });
     await attachment.preload(rows);
-    if(!fresh()){attachment.dispose();return;}
+    if(!fresh()||canReplace&&!canReplace()){attachment.dispose();return;}
+    this.state=state;
     const waiting=new Map();
     let waitingTimer,loadErrorReported=false;
     function hydrate(row,redraw){
@@ -336,6 +405,7 @@ class PortableView extends FileView{
     const shell=this.shell,el=shell.status;
     el.empty();
     this.drafts(path,el);
+    this.showAttachmentRefresh();
     if(!usesDesktopFiles(this.app)&&canChangeBaseLock(state)&&!this.mobileMode){
       const version=el.createEl('button',{text:uiText('Edit in a separate version','Редактировать в отдельной версии')});
       version.onclick=()=>{this.mobileMode='version';void this.draw().catch(e=>this.error(e));};
@@ -564,6 +634,7 @@ class PortableView extends FileView{
       clearTimeout(waitingTimer);
       layouts.destroy();nativeFilter?.close();attachment.dispose();
     }};
+    return true;
   }
   async followRoute(opts){
     if(!this.state){this.pendingRoute=opts;return;}
@@ -610,6 +681,7 @@ class PortableView extends FileView{
         openNeighbor:(rowId,openMode)=>orderedRows().includes(rowId)?this.openRecord(tableId,rowId,{mode:openMode}):null
       }:{}),
       change:(op,state,text)=>this.change(op,state,text),reload:async()=>{await this.draw();return load();},
+      reloadAttachment:async()=>await this.refreshExternalAttachment()?load():null,
     });
   }
   async importFile(request,file,state){
@@ -710,6 +782,8 @@ export default class BubaBases extends Plugin{
     setLanguage(pickLanguage(obsidianLanguage()));
     if(Platform.isAndroidApp)await initAndroidDrafts(draftScope(this.app));
     watchAppearance(this);
+    registerAttachmentOpening(this,{openPath:usesDesktopFiles(this.app)?openDesktopAttachment:undefined,
+      notify:message=>new Notice(message),showRecovery:event=>showAttachmentRecovery(this.app,event)});
     registerPeoplePreferences(this);
     registerMaintenanceCommands(this);
     registerLibrary(this);

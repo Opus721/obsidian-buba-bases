@@ -3,6 +3,8 @@ import {sha256} from '@noble/hashes/sha2.js';
 import {bytesToHex} from '@noble/hashes/utils.js';
 import {openDocument} from '../model/document.mjs';
 import {attachmentImportLimit} from '../model/attachment-limits.mjs';
+import {planBodyMarkdown} from '../model/body-attachments.mjs';
+import {requireBaseWrite} from '../model/base-lock.mjs';
 import {getTable,readGraphRow,graphRowName,graphRowIds,listTables} from '../model/graph.mjs';
 import {storedMember,encodeJsonCommit,extendCrc,memberBounds,readJson} from './zip-store.mjs';
 
@@ -87,10 +89,21 @@ export function checkImportRequest(request){
   if(request.tableId!==undefined)validId(request.tableId);
   assertMetadata(request,request.assetId);
 }
+export function checkReplaceRequest(request){
+  if(request?.op!=='attachment.replace')throw Error('Expected attachment.replace');
+  const allowed=new Set(['op','operationId','documentId','expectedHead','assetId','expectedSha256','name','bytes','sha256','actor']);
+  if(Object.keys(request).some(k=>!allowed.has(k)))throw Error('Unexpected attachment request property');
+  for(const key of ['operationId','documentId','expectedHead','assetId'])validId(request[key]);
+  if(typeof request.expectedSha256!=='string'||!hex.test(request.expectedSha256))throw Error('Invalid expected attachment SHA-256');
+  assertMetadata(request,request.assetId);
+}
+function requireAttachmentRevision(state,request){
+  if(state.readOnly||request.documentId!==state.doc.id||request.expectedHead!==state.doc.head)throw Error('Attachment revision conflict');
+}
 export async function prepareAttachmentCommit(io,state,request,file){
   checkImportRequest(request);
+  requireAttachmentRevision(state,request);
   const {doc,archive}=state;
-  if(state.readOnly||request.documentId!==doc.id||request.expectedHead!==doc.head)throw Error('Attachment revision conflict');
   const tableId=request.tableId??'main',table=getTable(doc,tableId);
   if(table.locked===true)throw Error('Table locked');
   const field=table.fields.find(f=>f.id===request.fieldId);
@@ -99,7 +112,84 @@ export async function prepareAttachmentCommit(io,state,request,file){
   const ids=request.fieldId===undefined?[]:linkedIds(row,field);
   const member=assetMember(request.assetId),metadata=metaMember(request.assetId),event='history/'+request.operationId+'.json';
   if(ids.includes(request.assetId)||[member,metadata,event].some(k=>archive.entries.has(k)))throw Error('Duplicate asset or operation ID');
+  const edits=field?[[graphRowName(tableId,row.id),rowWithIds(row,field,[...ids,request.assetId])]]:[];
+  return buildAttachmentCommit(io,state,request,file,edits);
+}
+
+const discussionPath=/^records\/([^/]+)\/discussions\/([^/]+)\/[^/]+\.json$/;
+const templatePath=/^records\/([^/]+)\/templates\/[^/]+\.json$/;
+const includesReference=(items,reference)=>Array.isArray(items)&&items.includes(reference);
+function assertAttachmentUseWritable(table,row,field){
+  if(table.locked||row?.locked||field?.locked)throw Error('An attachment reference is locked');
+}
+async function requireEditableAssetUses(io,state,id){
+  const member=assetMember(id);
+  const usesMarkdown=text=>typeof text==='string'&&text.includes(member)&&
+    planBodyMarkdown(text).refs.some(ref=>ref.member===member);
+  let used=false;
+  for(const table of listTables(state.doc)){
+    const fileFields=table.fields.filter(field=>field.type==='files');
+    for(const rowId of graphRowIds(state,table.id)){
+      const row=await readGraphRow(io,state,table.id,rowId);
+      for(const field of fileFields){
+        if(!includesReference(row.values[field.id],id))continue;
+        assertAttachmentUseWritable(table,row,field);
+        used=true;
+      }
+      if(usesMarkdown(row.body)){
+        assertAttachmentUseWritable(table,row);
+        used=true;
+      }
+    }
+  }
+  for(const name of state.archive.entries.keys()){
+    const discussion=discussionPath.exec(name);
+    if(discussion){
+      const message=await readJson(io,state.archive,name);
+      if(message.deleted)continue;
+      if(includesReference(message.files,member)||usesMarkdown(message.text)){
+        const [,tableId,rowId]=discussion;
+        const table=getTable(state.doc,tableId);
+        const row=await readGraphRow(io,state,tableId,rowId);
+        assertAttachmentUseWritable(table,row);
+        used=true;
+      }
+      continue;
+    }
+    const templateAddress=templatePath.exec(name);
+    if(!templateAddress)continue;
+    const template=await readJson(io,state.archive,name);
+    if(template.deleted)continue;
+    const table=getTable(state.doc,templateAddress[1]);
+    for(const field of table.fields){
+      if(field.type!=='files'||!includesReference(template.bindings?.[field.id],id))continue;
+      assertAttachmentUseWritable(table,null,field);
+      used=true;
+    }
+    if(usesMarkdown(template.body)){
+      assertAttachmentUseWritable(table);
+      used=true;
+    }
+  }
+  if(!used)throw Error('Attachment has no live references');
+}
+
+export async function prepareAttachmentReplacement(io,state,request,file){
+  checkReplaceRequest(request);
+  requireAttachmentRevision(state,request);
+  requireBaseWrite(state,request);
+  if(state.archive.entries.has('history/'+request.operationId+'.json'))throw Error('Duplicate operation ID');
+  const before=await readAsset(io,state,request.assetId);
+  if(before.sha256!==request.expectedSha256)throw Error('Attachment SHA-256 conflict');
+  await requireEditableAssetUses(io,state,request.assetId);
+  await verifyAsset(io,state,request.assetId);
+  return buildAttachmentCommit(io,state,request,file,[],before);
+}
+
+async function buildAttachmentCommit(io,state,request,file,edits,previous){
+  const {doc,archive}=state;
   if(request.bytes>attachmentImportLimit(doc))throw Error('Attachment exceeds the configured file size limit');
+  const member=assetMember(request.assetId),metadata=metaMember(request.assetId),event='history/'+request.operationId+'.json';
   const actorEdits=new Map(),actor=await stageActor(io,state,request,actorEdits);
   const source=attachmentSource(file),info=await inspectAttachmentSource(source,{expectedBytes:request.bytes});
   if(info.sha256!==request.sha256)throw Error('Input size or SHA-256 changed');
@@ -110,15 +200,18 @@ export async function prepareAttachmentCommit(io,state,request,file){
   if(!Number.isSafeInteger(revision))throw Error('Invalid revision');
   const next={...doc,required:[...new Set([...doc.required,ATTACHMENT_FEATURE,...(actor?[PEOPLE_FEATURE]:[])])],head,parent:doc.head,revision};
   delete next.undoCursor;
-  const meta={assetId:request.assetId,name:request.name,bytes:info.bytes,sha256:info.sha256};
+  const meta={...previous,assetId:request.assetId,name:request.name,bytes:info.bytes,sha256:info.sha256};
   const tail=encodeJsonCommit({size:pos,committedSize:pos,entries},new Map([
-    ...actorEdits,[metadata,meta],...(field?[[graphRowName(tableId,row.id),rowWithIds(row,field,[...ids,meta.assetId])]]:[]),
+    ...actorEdits,[metadata,meta],...edits,
     ['manifest.json',next],[event,{version:1,revision,parent:doc.head,head,previousSize:archive.size,...(actor?{actor}:{}),request}]
   ]));
-  return {head,revision,meta,byteLength:header.length+info.bytes+tail.length,async *parts(){
+  return {head,revision,meta,previousSize:archive.size,byteLength:header.length+info.bytes+tail.length,async *parts(){
     yield header;
     const hash=sha256.create();
-    for await(const part of chunks(source,info.bytes)){hash.update(part);yield part;}
+    for await(const part of chunks(source,info.bytes)){
+      const stable=new Uint8Array(part);
+      hash.update(stable);yield stable;
+    }
     if(await source.size()!==info.bytes||bytesToHex(hash.digest())!==info.sha256)throw Error('Input changed during copy');
     // The directory and its receipt are never written for a short or changed input.
     for(let offset=0;offset<tail.length;offset+=BLOCK)yield tail.subarray(offset,offset+BLOCK);
@@ -152,15 +245,25 @@ export async function verifyAsset(io,state,id,consume){
     return result.value;
   }finally{await stream.return();}
 }
-export async function verifyPublishedImport(io,request,edit){
+async function verifyPublishedAttachment(io,request,edit){
   const state=await openDocument(io);
   if(state.readOnly||state.doc.head!==edit.head||state.doc.parent!==request.expectedHead||state.doc.id!==request.documentId||
-    state.doc.revision!==edit.revision||state.archive.committedSize!==state.archive.size)throw Error('Imported revision failed to reopen');
-  const row=await readGraphRow(io,state,request.tableId??'main',request.rowId);
+    state.doc.revision!==edit.revision||state.archive.committedSize!==state.archive.size)throw Error('Attachment revision failed to reopen');
   const receipt=await readJson(io,state.archive,'history/'+request.operationId+'.json');
-  if((request.fieldId!==undefined&&!row.values[request.fieldId]?.includes(request.assetId))||receipt.head!==edit.head||receipt.request.sha256!==request.sha256)throw Error('Imported reference or operation receipt is missing');
+  if(receipt.head!==edit.head||receipt.parent!==request.expectedHead||receipt.revision!==edit.revision||
+    receipt.previousSize!==edit.previousSize||receipt.request?.op!==request.op||receipt.request.assetId!==request.assetId||
+    receipt.request.sha256!==request.sha256||receipt.request.expectedSha256!==request.expectedSha256)throw Error('Attachment operation receipt is missing');
   const meta=await verifyAsset(io,state,request.assetId);
-  if(meta.bytes!==request.bytes||meta.sha256!==request.sha256||meta.name!==request.name)throw Error('Imported metadata changed');
+  if(meta.bytes!==request.bytes||meta.sha256!==request.sha256||meta.name!==request.name)throw Error('Published attachment metadata changed');
+  return state;
+}
+export async function verifyPublishedImport(io,request,edit){
+  const state=await verifyPublishedAttachment(io,request,edit);
+  const row=await readGraphRow(io,state,request.tableId??'main',request.rowId);
+  if(request.fieldId!==undefined&&!row.values[request.fieldId]?.includes(request.assetId))throw Error('Imported reference is missing');
+}
+export async function verifyPublishedReplacement(io,request,edit){
+  await verifyPublishedAttachment(io,request,edit);
 }
 
 export async function listAssets(io,state){

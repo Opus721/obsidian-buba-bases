@@ -3,6 +3,8 @@ import {registerRecordExtras} from './record-extras.mjs';
 import {registerRecordFrame,recordFrame} from './record-frame.mjs';
 import {RowPage} from './released-record-ui.mjs';
 import {RecordPageSession} from './record-page-session.mjs';
+import {attachmentCommitMatches,attachmentRefreshBlocked,attachmentRefreshMessage,watchAttachmentCommits} from './attachment-open-desktop.mjs';
+import {uiText} from './ui-language.mjs';
 
 const openPages=new WeakMap();
 const notice=error=>new Notice(error?.message??String(error));
@@ -21,8 +23,7 @@ export async function openRecordPage(options){
   const origin=options.origin??app.workspace.getMostRecentLeaf();
   const document=origin?.view.containerEl.ownerDocument??app.workspace.containerEl.ownerDocument;
   const record=new RecordPageSession({...options,document});
-  await record.initialize();
-  if(signal?.aborted){record.values.dispose();return;}
+  if(!await record.initialize()||signal?.aborted){record.values?.dispose();return;}
 
   const mode=options.mode??record.layout.openIn;
   let frame;
@@ -100,9 +101,38 @@ export async function openRecordPage(options){
     ...(mode==='center'?{back:{can:()=>!record.closed,go:closeAfterEdits}}:{}),
     ...(step?{step}:{})
   });
+  let refreshNotice,refreshEvent,refreshTask;
+  const busy=()=>record.pending||record.body?.editing||record.templateFrames.size||attachmentRefreshBlocked(frame.contentEl);
+  async function refreshAttachment(manual=false){
+    if(refreshTask)return refreshTask;
+    const task=refreshTask=(async()=>{
+      while(record.isOpen()&&refreshEvent){
+        const event=refreshEvent;
+        const canReplace=()=>record.isOpen()&&refreshEvent===event&&!busy();
+        if(!canReplace()){
+          if(manual&&busy())notice(uiText('Finish the current edit before refreshing.','Завершите текущую правку перед обновлением.'));
+          return;
+        }
+        if(!attachmentCommitMatches(app,record.io,record.state,event)||await record.refreshAttachment(canReplace)){
+          if(refreshEvent!==event)continue;
+          refreshEvent=null;
+          refreshNotice?.remove();
+          refreshNotice=null;
+        }else if(refreshEvent===event)return;
+      }
+    })();
+    try{await task;}catch(error){notice(error);}finally{if(refreshTask===task)refreshTask=null;}
+  }
+  const stopAttachmentRefresh=watchAttachmentCommits(app,event=>{
+    if(!record.isOpen()||!attachmentCommitMatches(app,record.io,record.state,event))return;
+    refreshEvent=event;
+    refreshNotice??=attachmentRefreshMessage(frame.contentEl,()=>void refreshAttachment(true));
+    return refreshAttachment();
+  });
   pageSet?.add(close);
   frame.onClose=()=>{
     if(record.closed)return;
+    stopAttachmentRefresh();refreshNotice?.remove();
     pageSet?.delete(close);signal?.removeEventListener('abort',close);
     for(const closeTemplate of record.templateFrames)closeTemplate();
     page.unload();record.closed=true;record.values.dispose();

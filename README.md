@@ -32,7 +32,7 @@ Some secondary dialogs and error messages currently use Russian.
 
 Buba Bases requires **Obsidian 1.15.1 or later**. The Buba companion plugin and the Buba theme are optional. [Buba plugin](https://github.com/Opus721/obsidian-buba) · [Buba theme](https://github.com/Opus721/obsidian-buba-theme)
 
-- **Manual desktop installation.** Place `main.js`, `manifest.json`, and `styles.css` from the same build in `.obsidian/plugins/buba-portable-bases/` inside your vault. Restart Obsidian, turn on community plugins if prompted, and enable **Buba Bases** under **Settings → Community plugins**. [Desktop release 1.0.2](https://github.com/Opus721/obsidian-buba-bases/releases/tag/1.0.2)
+- **Manual desktop installation.** Place `main.js`, `manifest.json`, and `styles.css` from the same build in `.obsidian/plugins/buba-portable-bases/` inside your vault. Restart Obsidian, turn on community plugins if prompted, and enable **Buba Bases** under **Settings → Community plugins**. [Desktop release 1.0.3](https://github.com/Opus721/obsidian-buba-bases/releases/tag/1.0.3)
 - **Build from source.** With Node.js 22 or later, run `npm ci` followed by `npm run build` in the repository. The plugin files are in `dist/buba-portable-bases/`.
 - **Community directory.** On desktop, open **Settings → Community plugins → Browse** and install Buba Bases. [Buba Bases in the Obsidian Community directory](https://community.obsidian.md/plugins/buba-portable-bases)
 
@@ -40,7 +40,7 @@ Obsidian's core Bases plugin uses `.base` files to configure views of vault note
 
 ## Android manual installation
 
-Use the separate Android 1.0.2 package. Extract its `buba-portable-bases` folder into `.obsidian/plugins/` in your Android vault. Restart Obsidian and enable **Buba Bases** under **Settings → Community plugins**. To update it, replace the plugin files with those from the next Android package and reload Obsidian. [Android 1.0.2 ZIP](https://github.com/Opus721/obsidian-buba-bases/releases/download/1.0.2/Buba-Bases-Android-1.0.2.zip)
+Use the separate Android 1.0.3 package. Extract its `buba-portable-bases` folder into `.obsidian/plugins/` in your Android vault. Restart Obsidian and enable **Buba Bases** under **Settings → Community plugins**. To update it, replace the plugin files with those from the next Android package and reload Obsidian. [Android 1.0.3 ZIP](https://github.com/Opus721/obsidian-buba-bases/releases/download/1.0.3/Buba-Bases-Android-1.0.3.zip)
 
 The two builds share a plugin ID. If you sync vault files, keep each build installed separately on its platform and leave the **Installed community plugin list** and **Active community plugin list** sync settings off. [Obsidian Sync settings](https://obsidian.md/help/sync/settings)
 
@@ -51,6 +51,14 @@ These Android screenshots show a manually installed build in Obsidian on an Andr
 [Table on Android](docs/media/android-table.png) · [Board on Android](docs/media/android-board.png) · [Grouped List on Android](docs/media/android-by-terrain.png) · [Record on Android](docs/media/android-record.png)
 
 Verification covers Windows desktop and Obsidian in an Android 16 emulator. Physical iPhone and macOS checks are pending. Media playback depends on the codecs available on the device.
+
+## Attachment previews and editing
+
+Click a supported image or video to preview it in Obsidian. TXT files up to 2 MiB open in a text preview. Supported PDFs up to 64 MiB open page by page using Obsidian's PDF.js. On mobile, use **Save attachment** to manually export files that need an external app.
+
+On desktop, supported files can open in the system's default app. Automatic write-back is limited to PSD, PSB, DOCX, and PPTX. While Buba Bases is running, it appends and verifies a new revision if the database is still current and editable. When the database is locked or has changed, edits stay in the working copy. Larger media and other files opened for viewing use a separate copy, and any edits stay there.
+
+The external app can read the working copy outside the vault. On Windows, Buba Bases leaves it in a folder matching `%LOCALAPPDATA%\Temp\buba-bases-*` after handing the file to the app. Saves made while Obsidian is closed remain in that copy and must be brought back manually.
 
 ## Copies, edits, and Sync
 
