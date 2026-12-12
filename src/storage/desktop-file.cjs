@@ -1,6 +1,7 @@
 // Desktop transport shared by the Obsidian host and local tools. The caller serializes writers.
 const {open,stat} = require('node:fs/promises');
 const {O_RDWR,O_APPEND} = require('node:fs').constants;
+const {isAbsolute,resolve} = require('node:path');
 const BLOCK = 1024 * 1024;
 
 function checkSpan(offset, length, size) {
@@ -14,6 +15,9 @@ async function readAll(handle, offset, target) {
     if (!bytesRead) throw Error('Document changed during read');
     done += bytesRead;
   }
+}
+function resolveAbsolutePath(path) {
+  return isAbsolute(path) ? resolve(path) : null;
 }
 class DesktopFile {
   constructor(handle, writable = false) { this.handle = handle; this.writable = writable; }
@@ -98,4 +102,4 @@ async function openViewReader(path){
     close:()=>{closed=true;}
   };
 }
-module.exports = {DesktopFile,sameFile,sameSnapshot,openViewReader};
+module.exports = {DesktopFile,sameFile,sameSnapshot,openViewReader,resolveAbsolutePath};

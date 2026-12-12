@@ -74,12 +74,12 @@ function offerLargeDownload(modal,{io,state,member,meta,signal,downloadBlob}){
         button.remove();
         status.setText(uiText('Attachment verified.','Вложение проверено.'));
       }else{
-        const {isAbsolute,resolve}=await import('node:path');
-        const path=target.value.trim();
-        if(!isAbsolute(path))throw Error(uiText('Enter the absolute path to a new file.','Укажите абсолютный путь нового файла.'));
+        const {resolveAbsolutePath}=await import('../storage/desktop-file.cjs');
+        const path=resolveAbsolutePath(target.value.trim());
+        if(!path)throw Error(uiText('Enter the absolute path to a new file.','Укажите абсолютный путь нового файла.'));
         status.setText(uiText('Verifying and saving attachment…','Проверяется и сохраняется вложение…'));
         const {exportDesktopAttachment}=await import('../storage/desktop-attachments.mjs');
-        await exportDesktopAttachment(io,state,member,resolve(path),{signal});
+        await exportDesktopAttachment(io,state,member,path,{signal});
         if(!signal.aborted)status.setText(uiText('Attachment saved.','Вложение сохранено.'));
       }
     }catch(error){

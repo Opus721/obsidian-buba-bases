@@ -1,5 +1,5 @@
 import {isDeepStrictEqual} from 'node:util';
-import {open,unlink,link} from 'node:fs/promises';
+import {open,unlink,link,readFile} from 'node:fs/promises';
 import {dirname,join,resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {DesktopFile} from './desktop-file.cjs';
@@ -102,7 +102,6 @@ export async function runAttachmentCommand(command,path,args){
   }
   if(command==='export-asset'&&args.length===2)return exportDesktopAsset(path,args[0],resolve(args[1]));
   if(!['plan-attachment','import-attachment'].includes(command)||args.length!==2)throw Error('Expected request.json and a local input path');
-  const {readFile}=await import('node:fs/promises');
   const request=JSON.parse(await readFile(args[0],'utf8'));
   const input=await DesktopFile.open(resolve(args[1]));
   try{return await importDesktopAttachment(path,request,input,{dryRun:command==='plan-attachment'});}

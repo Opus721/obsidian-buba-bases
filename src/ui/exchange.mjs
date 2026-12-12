@@ -62,11 +62,12 @@ function folderDialog(app,view){
   new Setting(modal.contentEl).addButton(b=>b.setCta().setButtonText(uiText('Export','Экспортировать')).onClick(async()=>{
     b.setDisabled(true);
     try{
-      const path=await import('node:path');
-      if(!path.isAbsolute(target))throw Error(uiText('Enter the absolute path to a new folder','Укажите абсолютный путь нового каталога'));
+      const {resolveAbsolutePath}=await import('../storage/desktop-file.cjs');
+      const path=resolveAbsolutePath(target);
+      if(!path)throw Error(uiText('Enter the absolute path to a new folder','Укажите абсолютный путь нового каталога'));
       if(view.state!==state)throw Error(uiText('The view has changed','Версия вида изменилась'));
       const {exportExchange}=await import('../storage/portable-exchange-directory.mjs');
-      await exportExchange(src,target);new Notice(uiText('Export folder saved','Каталог обмена сохранён'));modal.close();
+      await exportExchange(src,path);new Notice(uiText('Export folder saved','Каталог обмена сохранён'));modal.close();
     }catch(e){new Notice(e.message);b.setDisabled(false);}
   }));
   modal.open();

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.1
+
+- Fixed saving large attachments to a new file on desktop.
+- Fixed exporting a database to a folder containing JSON, Markdown, and attachments on desktop.
+
+Update the three desktop plugin files together. You can keep using your existing databases. [Android 1.0.1 manual package](https://github.com/Opus721/obsidian-buba-bases/releases/download/1.0.1/Buba-Bases-Android-1.0.1.zip)
+
 ## 1.0.0
 
 First public release of Buba Bases.
