@@ -6,6 +6,10 @@ import {prepareAttachmentCommit,verifyPublishedImport} from './attachment-import
 function requirePath(vault,file,path){
   if(!path||file.path!==path||vault.getFileByPath(path)!==file)throw Error('Файл перемещён или заменён. Перечитайте базу.');
 }
+function matchesFileStat(current,expected){
+  return current?.type==='file'&&current.size===expected.size&&
+    current.mtime===expected.mtime&&current.ctime===expected.ctime;
+}
 export async function androidVaultSnapshot(vault,file,path){
   requirePath(vault,file,path);
   const initial=await vault.adapter.stat(path);
@@ -13,8 +17,7 @@ export async function androidVaultSnapshot(vault,file,path){
   async function check(){
     const current=await vault.adapter.stat(path);
     requirePath(vault,file,path);
-    if(current?.size!==initial.size||current.mtime!==initial.mtime||current.ctime!==initial.ctime)
-      throw Error('Файл изменился. Перечитайте базу.');
+    if(!matchesFileStat(current,initial))throw Error('Файл изменился. Перечитайте базу.');
   }
   if(initial.size<=65536){
     const bytes=await vault.readBinary(file);
@@ -50,16 +53,24 @@ export async function saveAndroidVaultEdit({vault,file,path,state,request,attach
     const edit=attachment?await prepareAttachmentCommit(source.io,before,request,attachment)
                        :await prepareChange(source.io,before,request);
     if(!edit)return {io:source.io,head:before.doc.head,revision:before.doc.revision};
-    await source.check();
-    let position=before.archive.size,writeError;
+    let position=before.archive.size,previousAppend,writeError;
     const parts=attachment?edit.parts():[edit.bytes];
+    const end=position+(attachment?edit.byteLength:edit.bytes.length);
     try{
       for await(const part of parts){
-        const stat=await vault.adapter.stat(path);
+        if(previousAppend){
+          const current=await vault.adapter.stat(path);
+          if(!matchesFileStat(current,previousAppend))throw Error('Файл изменился. Перечитайте базу.');
+        }else await source.check();
         checkView();
-        if(stat?.size!==position)throw Error('Размер файла изменился перед записью');
         await vault.appendBinary(file,part.buffer.slice(part.byteOffset,part.byteOffset+part.byteLength));
         position+=part.byteLength;
+        if(position<end){
+          // Capture our new file metadata before reading the next attachment part.
+          previousAppend=await vault.adapter.stat(path);
+          if(previousAppend?.type!=='file'||previousAppend.size!==position)
+            throw Error('Файл изменился. Перечитайте базу.');
+        }
       }
     }catch(error){writeError=error;}
     // A rejected system call may already have committed. Acknowledge only the

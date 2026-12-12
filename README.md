@@ -32,15 +32,15 @@ Some secondary dialogs and error messages currently use Russian.
 
 Buba Bases requires **Obsidian 1.15.1 or later**. The Buba companion plugin and the Buba theme are optional. [Buba plugin](https://github.com/Opus721/obsidian-buba) · [Buba theme](https://github.com/Opus721/obsidian-buba-theme)
 
-- **Manual desktop installation.** Place `main.js`, `manifest.json`, and `styles.css` from the same build in `.obsidian/plugins/buba-portable-bases/` inside your vault. Restart Obsidian, turn on community plugins if prompted, and enable **Buba Bases** under **Settings → Community plugins**. [Desktop release 1.0.1](https://github.com/Opus721/obsidian-buba-bases/releases/tag/1.0.1)
+- **Manual desktop installation.** Place `main.js`, `manifest.json`, and `styles.css` from the same build in `.obsidian/plugins/buba-portable-bases/` inside your vault. Restart Obsidian, turn on community plugins if prompted, and enable **Buba Bases** under **Settings → Community plugins**. [Desktop release 1.0.2](https://github.com/Opus721/obsidian-buba-bases/releases/tag/1.0.2)
 - **Build from source.** With Node.js 22 or later, run `npm ci` followed by `npm run build` in the repository. The plugin files are in `dist/buba-portable-bases/`.
-- **Community directory.** The catalog build is for desktop. Installation through **Settings → Community plugins → Browse** becomes available after the listing is published and passes Obsidian's automated review.
+- **Community directory.** On desktop, open **Settings → Community plugins → Browse** and install Buba Bases. [Buba Bases in the Obsidian Community directory](https://community.obsidian.md/plugins/buba-portable-bases)
 
 Obsidian's core Bases plugin uses `.base` files to configure views of vault notes. Open a `.bubabase` file with Buba Bases.
 
 ## Android manual installation
 
-Use the separate Android 1.0.1 package. Extract its `buba-portable-bases` folder into `.obsidian/plugins/` in your Android vault. Restart Obsidian and enable **Buba Bases** under **Settings → Community plugins**. To update it, replace the plugin files with those from the next Android package and reload Obsidian. [Android 1.0.1 ZIP](https://github.com/Opus721/obsidian-buba-bases/releases/download/1.0.1/Buba-Bases-Android-1.0.1.zip)
+Use the separate Android 1.0.2 package. Extract its `buba-portable-bases` folder into `.obsidian/plugins/` in your Android vault. Restart Obsidian and enable **Buba Bases** under **Settings → Community plugins**. To update it, replace the plugin files with those from the next Android package and reload Obsidian. [Android 1.0.2 ZIP](https://github.com/Opus721/obsidian-buba-bases/releases/download/1.0.2/Buba-Bases-Android-1.0.2.zip)
 
 The two builds share a plugin ID. If you sync vault files, keep each build installed separately on its platform and leave the **Installed community plugin list** and **Active community plugin list** sync settings off. [Obsidian Sync settings](https://obsidian.md/help/sync/settings)
 
@@ -56,7 +56,9 @@ Verification covers Windows desktop and Obsidian in an Android 16 emulator. Phys
 
 Two files at different paths are independent databases, including copies that share a history. Rename or replace them in your file manager as you would other documents.
 
-Before saving to an open file, Buba Bases checks that its revision still matches the one you edited. If the file changed, reopen it and use **Unsaved edits** to retrieve rejected input and reapply it where appropriate. Copy the text while the recovery dialog is open if local draft storage is unavailable. For a rejected attachment import, select the original attachment again.
+Before saving to an open file, Buba Bases checks that its revision still matches the one you edited. On Android, the plugin also stops an append if the storage provider reports a changed modification time, even when the file size is unchanged. The check and write are separate operations.
+
+If the file changed, reopen it and look for your rejected input under **Unsaved edits**. The plugin can recover only input it received from the editor. Text still being entered may be missing from the draft. Copy the text while the recovery dialog is open if local draft storage is unavailable. For a rejected attachment import, select the original attachment again.
 
 For **Obsidian Sync**, turn on **Sync all other types** on every device that should receive the database. Sync Standard has a 5 MB maximum per file and Sync Plus has a 200 MB maximum. This limit applies to the entire `.bubabase`, including its attachments and history. A successful save is local. Sync handles delivery and remote version history independently, and simultaneous editing across devices can still result in conflicts. [Sync settings](https://obsidian.md/help/sync/settings) · [Plan limits](https://obsidian.md/help/sync/plans)
 

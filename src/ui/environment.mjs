@@ -2,7 +2,7 @@ import {DEFAULT_SETTINGS} from '../../vendor/buba-obsidian/src/core/settings/set
 import {TREE_LINES_COLOR,TREE_LINES_GREY} from '../../vendor/buba-obsidian/src/platform/tree-look.ts';
 
 const host='.buba-portable-view,.buba-portable-record,.buba-portable-popover';
-const classes=['is-mobile','is-phone','is-tablet','theme-dark','mod-windows','has-buba-table-keyboard-reduction'];
+const classes=['is-mobile','is-phone','is-tablet','theme-dark','mod-windows'];
 const guideClass={color:TREE_LINES_COLOR,grey:TREE_LINES_GREY};
 const guideClasses=Object.values(guideClass);
 export function watchAppearance(plugin){

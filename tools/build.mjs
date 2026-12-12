@@ -93,7 +93,22 @@ const scoped = await Promise.all(cssFiles.map(async name => {
   return result.code;
 }));
 
-const mainJs = bundleLicense + main.text;
+const compactedMain = await transform(main.text, {
+  loader: 'js',
+  target: 'es2020',
+  charset: 'utf8',
+  minifyWhitespace: true,
+  minifySyntax: true,
+  minifyIdentifiers: false,
+  legalComments: 'inline'
+});
+const mainJs = bundleLicense + compactedMain.code;
+const mainJsBytes = Buffer.byteLength(mainJs, 'utf8');
+const maxMainJsBytes = 5_000_000;
+if (mainJsBytes > maxMainJsBytes) {
+  throw new Error(`Plugin main.js is ${mainJsBytes} bytes and exceeds the ${maxMainJsBytes}-byte Sync Standard budget.`);
+}
+
 const styles = comment(license) + scoped.join('\n') + '\n' + scopeReleasedStyles(released.text);
 const androidManifest = JSON.stringify({ ...manifest, isDesktopOnly: false }, null, 2) + '\n';
 

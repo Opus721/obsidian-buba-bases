@@ -2,6 +2,8 @@ import {readFile} from 'node:fs/promises';
 import {basename,dirname,resolve,sep} from 'node:path';
 import {patchPortableRowDrag} from './portable-row-drag-sources.mjs';
 
+import {renameTableKeyboardState} from './scope-released-styles.mjs';
+
 import {frozenBubaSource} from './buba-source.mjs';
 
 const platformPath=resolve(frozenBubaSource,'src/platform');
@@ -59,6 +61,10 @@ async function toolbar(source){
 
 export function portableShellSources(){
   return {name:'portable-buba-shell',setup(build){
+    build.onLoad({filter:/[\\/]table-keyboard\.ts$/},async ({path})=>{
+      if(path!==resolve(releasePath,'table-keyboard.ts'))return;
+      return {contents:renameTableKeyboardState(await readFile(path,'utf8')),loader:'ts',resolveDir:dirname(path)};
+    });
     build.onLoad({filter:/portable-buba-toolbar\.ts$/},async ({path})=>({
       contents:await toolbar(await readFile(path,'utf8')),loader:'ts',resolveDir:dirname(path),
       watchFiles:[resolve(releasePath,'view.ts'),resolve(releasePath,'../../../bases/row-templates-ui.ts')],
