@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {registerHooks} from 'node:module';
 import test from 'node:test';
+import {currentLanguage,setLanguage} from '../vendor/buba-obsidian/src/core/i18n/index.ts';
 import {attachmentMediaKind,decodeAttachmentText} from '../src/ui/attachment-open-policy.mjs';
 
 const moduleURL=source=>'data:text/javascript,'+encodeURIComponent(source);
@@ -89,7 +90,7 @@ const hooks=registerHooks({resolve(specifier,context,next){
   if(Object.hasOwn(modules,specifier))return {url:moduleURL(shared+modules[specifier]),shortCircuit:true};
   return next(specifier,context);
 }});
-const {openAttachment}=await import('../src/ui/attachment-open.mjs');
+const {mediaBlob,openAttachment}=await import('../src/ui/attachment-open.mjs');
 const {openRecordPage}=await import('../src/ui/record-page.mjs');
 const {
   registerAttachmentOpening,rememberAttachmentOrigin,attachmentCommitMatches
@@ -126,6 +127,22 @@ test('text preview decodes UTF-8, UTF-8 BOM, little and big endian UTF-16, and W
   assert.equal(decodeAttachmentText(Uint8Array.of(0xcf,0xf0,0xe8,0xe2,0xe5,0xf2)),'Привет');
   assert.equal(attachmentMediaKind('PLAN.webp'),'img');
   assert.equal(attachmentMediaKind('name.svg'),null);
+});
+
+test('oversized preview reports the active language before any attachment payload is read',async t=>{
+  const {context,io}=setup(t);
+  const previous=currentLanguage();
+  t.after(()=>setLanguage(previous));
+  const meta={name:'large.mp4',bytes:201*1024*1024};
+  const signal=new AbortController().signal;
+  for(const [language,message] of [
+    ['en','This file exceeds the preview limit.'],
+    ['ru','Файл превышает лимит предпросмотра.']
+  ]){
+    setLanguage(language);
+    await assert.rejects(mediaBlob(io,context.state,'video',meta,signal),{message});
+  }
+  assert.deepEqual(io.reads,[]);
 });
 
 test('large PSD and media go directly to the desktop bridge from the exact recorded path',async t=>{
