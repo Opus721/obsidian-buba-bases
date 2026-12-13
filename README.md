@@ -33,7 +33,7 @@ Some secondary dialogs and error messages currently use Russian.
 
 Buba Bases requires **Obsidian 1.15.1 or later**. The Buba companion plugin and the Buba theme are optional. [Buba plugin](https://github.com/Opus721/obsidian-buba) · [Buba theme](https://github.com/Opus721/obsidian-buba-theme)
 
-- **Manual desktop installation.** Place `main.js`, `manifest.json`, and `styles.css` from the same build in `.obsidian/plugins/buba-portable-bases/` inside your vault. Restart Obsidian, turn on community plugins if prompted, and enable **Buba Bases** under **Settings → Community plugins**. [Desktop release 1.0.4](https://github.com/Opus721/obsidian-buba-bases/releases/tag/1.0.4)
+- **Manual desktop installation.** Place `main.js`, `manifest.json`, and `styles.css` from the same build in `.obsidian/plugins/buba-portable-bases/` inside your vault. Restart Obsidian, turn on community plugins if prompted, and enable **Buba Bases** under **Settings → Community plugins**. [Desktop release 1.0.5](https://github.com/Opus721/obsidian-buba-bases/releases/tag/1.0.5)
 - **Build from source.** With Node.js 22 or later, run `npm ci` followed by `npm run build` in the repository. The plugin files are in `dist/buba-portable-bases/`.
 - **Community directory.** On desktop, open **Settings → Community plugins → Browse** and install Buba Bases. [Buba Bases in the Obsidian Community directory](https://community.obsidian.md/plugins/buba-portable-bases)
 
@@ -41,7 +41,7 @@ Obsidian's core Bases plugin uses `.base` files to configure views of vault note
 
 ## Android manual installation
 
-Use the separate Android 1.0.4 package. Extract its `buba-portable-bases` folder into `.obsidian/plugins/` in your Android vault. Restart Obsidian and enable **Buba Bases** under **Settings → Community plugins**. To update it, replace the plugin files with those from the next Android package and reload Obsidian. [Android 1.0.4 ZIP](https://github.com/Opus721/obsidian-buba-bases/releases/download/1.0.4/Buba-Bases-Android-1.0.4.zip)
+Use the separate Android 1.0.5 package. Extract its `buba-portable-bases` folder into `.obsidian/plugins/` in your Android vault. Restart Obsidian and enable **Buba Bases** under **Settings → Community plugins**. To update it, replace the plugin files with those from the next Android package and reload Obsidian. [Android 1.0.5 ZIP](https://github.com/Opus721/obsidian-buba-bases/releases/download/1.0.5/Buba-Bases-Android-1.0.5.zip)
 
 The two builds share a plugin ID. If you sync vault files, keep each build installed separately on its platform and leave the **Installed community plugin list** and **Active community plugin list** sync settings off. [Obsidian Sync settings](https://obsidian.md/help/sync/settings)
 

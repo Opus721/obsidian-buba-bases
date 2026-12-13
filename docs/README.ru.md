@@ -31,7 +31,7 @@
 
 Для Buba Bases требуется **Obsidian 1.15.1 или новее**. Плагин Buba и тема Buba опциональны. [Плагин Buba](https://github.com/Opus721/obsidian-buba) · [Тема Buba](https://github.com/Opus721/obsidian-buba-theme)
 
-- **Ручная установка на компьютере.** Поместите `main.js`, `manifest.json` и `styles.css` из одной сборки в папку `.obsidian/plugins/buba-portable-bases/` своего хранилища. Перезапустите Obsidian, разрешите сторонние плагины, если появится запрос, и включите **Buba Bases** в разделе **Сторонние плагины**. [Версия 1.0.4 для компьютера](https://github.com/Opus721/obsidian-buba-bases/releases/tag/1.0.4)
+- **Ручная установка на компьютере.** Поместите `main.js`, `manifest.json` и `styles.css` из одной сборки в папку `.obsidian/plugins/buba-portable-bases/` своего хранилища. Перезапустите Obsidian, разрешите сторонние плагины, если появится запрос, и включите **Buba Bases** в разделе **Сторонние плагины**. [Версия 1.0.5 для компьютера](https://github.com/Opus721/obsidian-buba-bases/releases/tag/1.0.5)
 - **Сборка из исходников.** С Node.js 22 или новее выполните в корне репозитория `npm ci`, затем `npm run build`. Файлы плагина появятся в `dist/buba-portable-bases/`.
 - **Каталог Obsidian.** На компьютере откройте **Настройки → Сторонние плагины → Обзор** и установите Buba Bases. [Buba Bases в каталоге Obsidian](https://community.obsidian.md/plugins/buba-portable-bases)
 
@@ -39,7 +39,7 @@
 
 ## Ручная установка на Android
 
-Используйте отдельную сборку 1.0.4 для Android. Распакуйте папку `buba-portable-bases` в `.obsidian/plugins/` мобильного хранилища. Перезапустите Obsidian и включите **Buba Bases** в разделе **Сторонние плагины**. Для обновления замените файлы плагина из следующего архива для Android и перезапустите Obsidian. [Архив 1.0.4 для Android](https://github.com/Opus721/obsidian-buba-bases/releases/download/1.0.4/Buba-Bases-Android-1.0.4.zip)
+Используйте отдельную сборку 1.0.5 для Android. Распакуйте папку `buba-portable-bases` в `.obsidian/plugins/` мобильного хранилища. Перезапустите Obsidian и включите **Buba Bases** в разделе **Сторонние плагины**. Для обновления замените файлы плагина из следующего архива для Android и перезапустите Obsidian. [Архив 1.0.5 для Android](https://github.com/Opus721/obsidian-buba-bases/releases/download/1.0.5/Buba-Bases-Android-1.0.5.zip)
 
 У обеих сборок один ID плагина. Если вы синхронизируете данные хранилища, устанавливайте подходящую сборку отдельно на каждой платформе. В настройках Sync оставьте выключенной синхронизацию списков установленных и активных сторонних плагинов. [Настройки Obsidian Sync](https://obsidian.md/help/sync/settings)
 

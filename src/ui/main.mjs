@@ -38,7 +38,7 @@ import {obsidianLanguage} from '../../vendor/buba-obsidian/src/platform/locale.t
 import {t} from '../../vendor/buba-obsidian/src/core/i18n/dict/bases.ts';
 import {freeViewName} from '../../vendor/buba-obsidian/src/platform/bases/yaml.ts';
 import {createPortableMenus} from './portable-menus.mjs';
-import {createPortableProjection,createPortableProjectionCache} from './portable-buba-data.mjs';
+import {capturePortableTableOptionPicker,createPortableProjection,createPortableProjectionCache} from './portable-buba-data.mjs';
 import {mountReleasedLayout} from './portable-buba-layout.mjs';
 import {PortableBubaToolbar} from './portable-buba-toolbar.ts';
 import {portableDefaultTemplate} from './portable-buba-templates.mjs';
@@ -477,6 +477,15 @@ class PortableView extends FileView{
     shell.layout.empty();
     const root=shell.layout;
     root.className='buba-base buba-portable-layout-root';
+    projection.db.portable.tableOptionPicker=(anchor,rowFile,prop)=>capturePortableTableOptionPicker({
+      anchor,file:rowFile,prop,root,projection,
+      currentProjection:()=>{
+        const menu=this.menuContext, editor=this.editor;
+        if(!viewIsCurrent()||this.shell!==shell||menu?.instance!==instance||editor?.instance!==instance||
+            menu.state!==this.state||menu.state.doc.id!==state.doc.id)return null;
+        return editor.projection;
+      },
+    });
     const createRow=async({title,values={},relations={},before,open=true,edit=false,templateId})=>{
       const rowId=crypto.randomUUID();
       const operation={op:'row.add',viewId:view.id,rowId,title,values,relations,
@@ -653,7 +662,8 @@ class PortableView extends FileView{
     const load=async()=>{
       if(this.file?.path!==sourcePath||this.state?.doc.id!==documentId)throw Error('Откройте запись из текущей версии');
       const io=this.io,state=this.state;
-      return {state,io,sourcePath,row:await readRow(io,state,id,tableId)};
+      const isCurrent=()=>!signal.aborted&&this.io===io&&this.state===state&&this.file?.path===sourcePath;
+      return {state,io,sourcePath,isCurrent,row:await readRow(io,state,id,tableId)};
     };
     const data=await load();
     const recordTable=getTable(data.state.doc,tableId);

@@ -23,13 +23,24 @@ export async function openRecordPage(options){
   const origin=options.origin??app.workspace.getMostRecentLeaf();
   const document=origin?.view.containerEl.ownerDocument??app.workspace.containerEl.ownerDocument;
   const record=new RecordPageSession({...options,document});
-  if(!await record.initialize()||signal?.aborted){record.values?.dispose();return;}
-
-  const mode=options.mode??record.layout.openIn;
-  let frame;
-  try{frame=await recordFrame(app,mode,record.title(),origin);}
-  catch(error){record.values.dispose();throw error;}
-  if(signal?.aborted){frame.close();record.values.dispose();return;}
+  const canMount=()=>record.isOpen()&&(record.isCurrent?.()??true);
+  const refresh=async()=>record.isOpen()&&options.reload&&record.initialize(await record.reload());
+  let frame,mode;
+  try{
+    if((!await record.initialize()||!canMount())&&(!await refresh()||!canMount())){
+      record.values?.dispose();return;
+    }
+    mode=options.mode??record.layout.openIn;
+    frame=await recordFrame(app,mode,record.title(),origin);
+    if(!canMount()){
+      if(!await refresh()||!canMount()){frame.close();record.values.dispose();return;}
+      frame.setTitle?.(record.title());
+    }
+  }catch(error){
+    frame?.close();record.values?.dispose();
+    if(record.isOpen())throw error;
+    return;
+  }
   record.keyScope=frame.scope;
   const pageSet=openPages.get(plugin);
   frame.containerEl.addClass('buba-portable-record','buba-portable-view');
@@ -140,6 +151,7 @@ export async function openRecordPage(options){
   };
   signal?.addEventListener('abort',close,{once:true});
   frame.open();
+  if(!canMount()){close();return;}
   try{page.load();}catch(error){close();throw error;}
   return frame;
 }

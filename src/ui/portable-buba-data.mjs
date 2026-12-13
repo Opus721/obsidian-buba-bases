@@ -27,6 +27,57 @@ export function createPortableProjectionCache(){
   return new Map();
 }
 
+const TABLE_OPTION_CELL = '[data-prop]';
+const TABLE_OPTION_ROW = '[data-buba-open]';
+const PICKER_ROOT = '.buba-base, .buba-base-page';
+const TABLE_OPTION_TYPES = new Set(['select', 'multi', 'status']);
+const VALUE_CELL_CLASSES = ['buba-base-cell', 'buba-base-list-prop', 'buba-base-card-prop'];
+
+/** Resolve the same portable value after a successful redraw without making the old DB writable. */
+export function capturePortableTableOptionPicker({anchor, file, prop, root, projection, currentProjection}) {
+  const field = projection.props.fieldFor(prop);
+  const row = projection.rowFor(file);
+  if (!row || !field || field.people || !TABLE_OPTION_TYPES.has(field.type) ||
+      projection.fileFor(row.id) !== file || !projection.db.portable.canWrite(file, prop)) return null;
+
+  const cell = anchor.closest(TABLE_OPTION_CELL);
+  const rowElement = cell?.closest(TABLE_OPTION_ROW);
+  const cellClass = VALUE_CELL_CLASSES.find(name => cell?.classList.contains(name));
+  if (!cellClass || !anchor.isConnected || cell.dataset.prop !== prop || cell.closest(PICKER_ROOT) !== root ||
+      rowElement?.dataset.bubaOpen !== file.path || anchor.ownerDocument !== root.ownerDocument) return null;
+
+  const {id: rowId} = row;
+  const {id: fieldId, type} = field;
+  const rowPath = file.path;
+  const visualRow = rowElement.dataset.vkey;
+  return {
+    current() {
+      const current = currentProjection();
+      if (!current || !root.isConnected) return null;
+      const liveFile = current.fileFor(rowId);
+      const liveProp = current.props.propFor(fieldId);
+      const liveField = current.props.fieldFor(liveProp);
+      if (liveFile !== file || liveFile.path !== rowPath || liveField?.id !== fieldId ||
+          liveField.type !== type || liveField.people || !current.db.portable.canWrite(liveFile, liveProp)) return null;
+
+      const matches = candidate => candidate.isConnected && candidate.ownerDocument === root.ownerDocument &&
+        candidate.classList.contains(cellClass) && candidate.dataset.prop === liveProp &&
+        candidate.closest(PICKER_ROOT) === root && candidate.closest(TABLE_OPTION_ROW)?.dataset.bubaOpen === rowPath;
+      let liveAnchor = matches(cell) ? cell : null;
+      if (!liveAnchor) {
+        const visible = Array.from(root.querySelectorAll(TABLE_OPTION_CELL)).filter(matches);
+        if (visible.length === 1) liveAnchor = visible[0];
+        else if (visualRow !== undefined) {
+          const samePlacement = visible.filter(item => item.closest(TABLE_OPTION_ROW).dataset.vkey === visualRow);
+          if (samePlacement.length === 1) liveAnchor = samePlacement[0];
+        }
+      }
+      return liveAnchor ? {db: current.db, file: liveFile, prop: liveProp, anchor: liveAnchor} : null;
+    },
+  };
+}
+
+
 export function createPortableProperties(table,getPropertiesFor){
   const byId=new Map(),byProp=new Map(),schemas=new Map();
   const reserved=new Set(table.fields.map(field=>field.prop));

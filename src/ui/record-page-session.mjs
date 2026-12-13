@@ -1,6 +1,7 @@
 import {Modal,Notice} from 'obsidian';
 import {getTable,listTables} from '../model/graph.mjs';
 import {baseStructureLocked} from '../model/base-lock.mjs';
+import {revisionChain} from '../model/lineage.mjs';
 import {readJson} from '../storage/zip-store.mjs';
 import {attachmentByMember} from '../storage/attachment-import.mjs';
 import {recordSettings,placeRecordFields,readDiscussion,templateList,getTemplate,dueTemplateWork} from '../model/record-operations.mjs';
@@ -20,6 +21,14 @@ const uuid=()=>crypto.randomUUID();
 const notify=error=>new Notice(error?.message??String(error));
 const closedError=()=>Error('Запись закрыта или доступна только для чтения');
 const staleError=()=>Error('Файл изменился. Откройте текущий файл перед новой правкой.');
+
+async function includesRevision({io,state},head,revision){
+  const doc=state.doc,offset=doc.revision-revision;
+  if(offset<0)return false;
+  if(offset===0)return doc.head===head;
+  if(offset===1)return doc.parent===head;
+  return (await revisionChain(io,state))[offset]===head;
+}
 
 function askName(app,document,title,value,accept){
   const modal=placeRecordModal(new Modal(app),document);modal.setTitle(title);
@@ -42,8 +51,8 @@ export class RecordPageSession{
   closed=false;
 
   constructor(options){
-    const {app,state,row,io,sourcePath,signal,desktopPath,document}=options;
-    Object.assign(this,{options,app,state,row,io,sourcePath,signal,desktopPath,document});
+    const {app,state,row,io,sourcePath,signal,desktopPath,document,isCurrent}=options;
+    Object.assign(this,{options,app,state,row,io,sourcePath,signal,desktopPath,document,isCurrent});
     this.tableId=options.tableId??'main';this.documentId=state.doc.id;this.rowId=row.id;
     this.key=JSON.stringify([app.vault.getName(),app.vault.adapter.getBasePath?.()??'',sourcePath,this.documentId,this.tableId]);
     this.media=createCommentAttachmentHooks({app,tableId:this.tableId,rowId:this.rowId,
@@ -55,15 +64,15 @@ export class RecordPageSession{
 
   isOpen(){return !this.closed&&!this.signal?.aborted&&!this.moved;}
 
-  writeAccess(){return this.isOpen()&&this.options.editable&&!this.state.readOnly&&!this.table.locked;}
+  writeAccess({state}=this){return this.isOpen()&&this.options.editable&&!state.readOnly&&!getTable(state.doc,this.tableId).locked;}
 
   structureEditable(){return this.writeAccess()&&!baseStructureLocked(this.state.doc);}
 
-  editable(){return this.writeAccess()&&!this.row.locked;}
+  editable(snapshot=this){return this.writeAccess(snapshot)&&!snapshot.row.locked;}
 
   current(){
-    const {state,io,row,sourcePath,signal,desktopPath,tableId,document}=this;
-    return {state,io,row,sourcePath,signal,desktopPath,tableId,document};
+    const {state,io,row,sourcePath,signal,desktopPath,tableId,document,isCurrent}=this;
+    return {state,io,row,sourcePath,signal,desktopPath,tableId,document,isCurrent};
   }
 
   properties(){
@@ -75,10 +84,12 @@ export class RecordPageSession{
   title(){return String(this.row.values[this.titleField().id]??'');}
 
   async initialize(snapshot=this,canInstall=()=>true){
-    const {io,state,row}=snapshot,{tableId,rowId}=this;
+    const {io,state,row,isCurrent}=snapshot,{tableId,rowId}=this;
+    const ready=()=>this.isOpen()&&(isCurrent?.()??true)&&canInstall();
+    if(!ready())return false;
     const [settings,templates,messages,author]=await Promise.all([
       recordSettings(io,state,tableId),templateList(io,state,tableId),readDiscussion(io,state,rowId,tableId),
-      this.editable()?(this.options.author??humanActor(this.app,this.sourcePath,io,state)):null
+      this.editable(snapshot)?(this.options.author??humanActor(this.app,this.sourcePath,io,state)):null
     ]);
     const layout=placeRecordFields(settings.page,getTable(state.doc,tableId).fields).layout;
     const names=new Map();
@@ -86,17 +97,33 @@ export class RecordPageSession{
       if(state.archive.entries.has(path))names.set(path,(await attachmentByMember(io,state,path)).name);
     }
     const values=await createRecordValues(this,snapshot);
-    if(!canInstall()||!this.isOpen()){values.dispose();return false;}
+    if(!ready()){values.dispose();return false;}
     this.values?.dispose();
-    Object.assign(this,{io,state,row,settings,layout,templates,messages,author,assetNames:names,values});
+    Object.assign(this,{io,state,row,isCurrent,settings,layout,templates,messages,author,assetNames:names,values});
     return true;
   }
 
-  async sync(){
+  async reload(){
     const next=await this.options.reload();
     if(next?.sourcePath!==this.sourcePath||next?.state?.doc.id!==this.documentId||next?.row?.id!==this.rowId)throw staleError();
-    Object.assign(this,{state:next.state,io:next.io,row:next.row});
-    if(await this.initialize())this.updatePage();
+    return next;
+  }
+
+  async sync(commit){
+    const before=this.state;
+    const active=()=>this.isOpen()&&this.state===before;
+    const head=commit?.head??commit?.currentHead??before.doc.head;
+    const revision=commit?.revision??before.doc.revision;
+    // A concurrent render can supersede the draw used by reload before it publishes a snapshot.
+    for(let attempt=0;attempt<2&&active();attempt++){
+      const next=await this.reload();
+      if(!active())return;
+      if(!next.isCurrent()||!await includesRevision(next,head,revision))continue;
+      if(!await this.initialize(next,active))continue;
+      if(this.isOpen())this.updatePage();
+      return;
+    }
+    if(active())throw staleError();
   }
 
   async refreshAttachment(canReplace){
@@ -129,7 +156,14 @@ export class RecordPageSession{
       if(result?.path&&result.path!==this.sourcePath){
         this.moved=result.path;this.close();return result;
       }
-      await this.sync();return result;
+      try{await this.sync(result);}
+      catch(error){
+        if(this.isOpen()){
+          if(!result?.head)throw error;
+          notify('Правка сохранена. Откройте запись заново, чтобы увидеть текущую версию.');
+        }
+      }
+      return result;
     })();
     try{return await this.pending;}finally{this.pending=null;}
   }

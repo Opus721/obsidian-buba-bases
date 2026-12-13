@@ -1,6 +1,7 @@
 import {readFile} from 'node:fs/promises';
 import {basename,dirname,resolve,sep} from 'node:path';
 import {patchPortableRowDrag} from './portable-row-drag-sources.mjs';
+import {applyOptionEditParity} from './option-edit-parity-sources.mjs';
 
 import {renameTableKeyboardState} from './scope-released-styles.mjs';
 
@@ -112,6 +113,7 @@ ${verticalGeometry}${left}`);
       if(path.endsWith(sep+'popover.ts')){
         contents=replaceOnce(contents,"    this.el.toggleClass('mod-sheet', Platform.isPhone);",
           "    this.el.addClass('buba-portable-popover');\n    this.#dim?.addClass('buba-portable-popover');\n    this.el.toggleClass('mod-sheet', Platform.isPhone);");
+        contents=applyOptionEditParity('popover.ts',contents);
       }else if(path.endsWith(sep+'buba-modal.ts')){
         contents=replaceOnce(contents,"  modal.modalEl?.addClass?.('buba-modal');",
           "  modal.modalEl?.addClass?.('buba-modal', 'buba-portable-popover');\n  modal.containerEl?.addClass?.('buba-portable-popover');");

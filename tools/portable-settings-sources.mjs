@@ -1,6 +1,7 @@
 import {frozenBubaSource} from './buba-source.mjs';
 import {readBubaStatusSource} from './buba-status-source.mjs';
 import {applyRecordOptionOrder} from './record-option-order-sources.mjs';
+import {applyOptionEditParity} from './option-edit-parity-sources.mjs';
 import path from 'node:path';
 
 // Leave the frozen release intact. Splice its persistence entry points where they cross the file boundary.
@@ -155,7 +156,7 @@ export function portableSettingsSources(release=frozenBubaSource) {
         if (name === 'csv-import.ts') {
           before("  const table = parseCsv(csvText(new Uint8Array(await file.arrayBuffer())));", "  if (db.portableSettings) { await db.portableSettings.importCsv(file); return; }\n");
         }
-        return {contents: applyRecordOptionOrder(name,source), loader: 'ts'};
+        return {contents: applyOptionEditParity(name,applyRecordOptionOrder(name,source)), loader: 'ts'};
       });
     },
   };
