@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.5
+
+- Both groups in a view grouped by a Checkbox property show the current property name. Checked and unchecked icons identify the two states.
+- Status, Select, and Multi-select pickers keep the option list and selected values in sync after an option is edited. Renaming a selected option preserves the selection.
+
+Existing databases continue to use the same file format. These changes follow Buba Obsidian 1.7.6. [Source details](vendor/README.md)
+
+[Release 1.0.5](https://github.com/Opus721/obsidian-buba-bases/releases/tag/1.0.5) · [Android 1.0.5 manual package](https://github.com/Opus721/obsidian-buba-bases/releases/download/1.0.5/Buba-Bases-Android-1.0.5.zip)
+
 ## 1.0.4
 
 - Cut, copy, or remove supported Markdown blocks from the block menu. On desktop, drag the block handle to reorder blocks. On mobile, the menu offers **Move up** and **Move down** for supported blocks.

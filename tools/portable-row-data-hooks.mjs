@@ -1,5 +1,6 @@
 import {readBubaStatusSource} from './buba-status-source.mjs';
 import {applyRecordOptionOrder} from './record-option-order-sources.mjs';
+import {applyOptionEditParity} from './option-edit-parity-sources.mjs';
 import {basename,join,relative} from 'node:path';
 import {frozenBubaSource} from './buba-source.mjs';
 
@@ -103,84 +104,6 @@ export function patchPortableRowData(filename,source){
   if (field.id !== opened.id || field.type !== 'status' || !field.options?.some((o) => o.name === name))
     return false;
   return db.saveSchema(field.prop, { ...field, default: name });`);
-    change("  let currentName = o.name;\n  let renaming",
-      `  const portable = initial.type === 'status' && !!(db.portableSettings || db.portable);
-  const afterSave = (saved: void | boolean | Promise<boolean>, committed: () => void) => {
-    if (portable) void Promise.resolve(saved).then((ok) => { if (ok !== false) committed(); });
-    else committed();
-  };
-  let currentName = o.name;
-  let renaming`);
-    change("  const afterRename = (action: () => void) => {",
-      `  const afterRename = (action: () => void) => {
-    if (portable && !renaming && name.value.trim() !== currentName && !commitRename()) return;`);
-    change("  const save = (mut: (option: SelectOption) => SelectOption) =>",
-      "  const save = (mut: (option: SelectOption) => SelectOption, close = false) =>");
-    change(`      if (next === current) return;
-      db.saveSchema(prop, {
-        ...schema,
-        options: schema.options?.map((option) => (option === current ? next : option)),
-      });
-      changed();`,
-      `      if (next === current) {
-        if (close) pop.close();
-        return;
-      }
-      afterSave(db.saveSchema(prop, {
-        ...schema,
-        options: schema.options?.map((option) => (option === current ? next : option)),
-      }), () => {
-        if (portable && close) pop.close();
-        changed();
-        if (!portable && close) pop.close();
-      });`);
-    change(`  name.addEventListener('change', () => {
-    const next = name.value.trim();
-    const state = currentOption();
-    if (!state || !next || next === currentName || renaming) return;`,
-      `  function commitRename(): boolean {
-    const next = name.value.trim();
-    if (next === currentName || renaming) return true;
-    const state = currentOption();
-    if (!state || !next) return false;`);
-    change("    if (existing && existing !== state.option && existing.name !== next) {",
-      "    if (existing && existing !== state.option && (portable || existing.name !== next)) {");
-    change("      name.value = currentName;\n      return;\n    }\n    name.disabled = true;",
-      "      if (!portable) name.value = currentName;\n      return false;\n    }\n    name.disabled = true;");
-    change("    renaming = renameOption(db, prop, currentName, next)",
-      `    renaming = (db.portable && !db.portableSettings
-      ? db.portable.renameOption(prop, currentName, next)
-      : renameOption(db, prop, currentName, next))`);
-    change("      name.disabled = false;\n      name.value = currentName;\n      if (ok) changed();",
-      "      name.disabled = false;\n      if (ok || !portable) name.value = currentName;\n      if (ok) changed();");
-    change("    });\n  });\n  const deleteRow = () =>",
-      "    });\n    return true;\n  }\n  name.addEventListener('change', commitRename);\n  const deleteRow = () =>");
-    change(`      pop.close();
-      afterRename(() => {
-        if (currentOption()) void deleteOption(db, prop, currentName).then(changed);
-      });`,
-      `      if (!portable) pop.close();
-      afterRename(() => {
-        if (!currentOption()) return;
-        const saved = db.portable && !db.portableSettings
-          ? db.portable.removeOption(prop, currentName)
-          : deleteOption(db, prop, currentName);
-        void saved.then((ok) => {
-          if (portable && !ok) return;
-          if (portable) pop.close();
-          changed();
-        });
-      });`);
-    change(`          chooseStatusDefault(db, initial, currentName);
-          pop.close();
-          changed();`,
-      `          afterSave(chooseStatusDefault(db, initial, currentName), () => {
-            pop.close();
-            changed();
-          });`);
-    change("          return next;\n        });\n        pop.close();", "          return next;\n        }, true);");
-    change("      save((option) => (option.color === c ? option : { ...option, color: c }));\n      pop.close();",
-      "      save((option) => (option.color === c ? option : { ...option, color: c }), true);");
     change("        if (!addOption(db, prop, typed)) return;",
       `        if (db.portable) {
           void db.portable.addOption(file, prop, typed).then((saved) => { if (saved) pop.close(); });
@@ -291,12 +214,12 @@ export function portableRowDataSources(source=frozenBubaSource){
   return {
     name:'buba-portable-row-data',
     setup(build){
-      build.onLoad({filter:/(?:files|cells|db|relation-picker|status-cell|tags-cell|date-cell|value-anchor|child-rows|file-thumbnail)\.ts$/},async({path})=>{
+      build.onLoad({filter:/(?:files|cells|db|relation-picker|status-cell|tags-cell|date-cell|value-anchor|child-rows|file-thumbnail|picker-selection)\.ts$/},async({path})=>{
         const filename=relative(platform,path).replaceAll('\\','/');
         if(!filename.startsWith('bases/ui/')&&filename!=='previews/file-thumbnail.ts')return;
         const name=basename(path);
         const frozen=await readBubaStatusSource(source,'src/platform/'+filename);
-        return {contents:applyRecordOptionOrder(name,patchPortableRowData(name,frozen)),loader:'ts'};
+        return {contents:applyOptionEditParity(name,applyRecordOptionOrder(name,patchPortableRowData(name,frozen))),loader:'ts'};
       });
     }
   };

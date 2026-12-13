@@ -62,8 +62,11 @@ function formatGroup(parent,group,field,schema,db,board,prefs){
       return;
     }
     case 'checkbox':
-      parent.createSpan({cls:'buba-square-check'+(key==='true'?' is-checked':''),attr:{'aria-hidden':'true'}});
-      parent.createSpan({text:key==='true'?t('checked'):t('unchecked')});
+      parent.createSpan({
+        cls:key==='true'?'buba-square-check is-checked':'buba-square-check',
+        attr:{role:'img','aria-label':key==='true'?t('checked'):t('unchecked')},
+      });
+      parent.createSpan({text:db.displayName(schema.prop)});
       return;
     case 'relation':parent.createSpan({text:sample?relationTargetLabel(sample):label});return;
     case 'date':case 'created':case 'edited':

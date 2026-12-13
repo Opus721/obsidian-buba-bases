@@ -17,12 +17,13 @@ import {recordOptionAnchor} from './record-option-order.ts';
 export async function createRecordValues(session,snapshot=session){
   const {app,sourcePath,document}=session,{io,state,row}=snapshot;
   const table=getTable(state.doc,session.tableId);
+  const editable=session.editable(snapshot);
   const view=table.views.find(view=>view.id===session.options.viewId)??table.views[0];
   let preparing=true;
   const active=()=>session.isOpen()&&(preparing||session.state===state);
   const mutate=(operation,_selected,text)=>session.write(operation,{base:state,text});
   const writeAttachment=(operation,file)=>session.importFile(operation,file);
-  const attachment=createPortableAttachmentHooks({app,io,state,table,document,editable:session.editable(),active,change:mutate,importFile:writeAttachment,
+  const attachment=createPortableAttachmentHooks({app,io,state,table,document,editable,active,change:mutate,importFile:writeAttachment,
     suspendInlineMedia:()=>session.body?.suspendMedia(),
     continueUpload:(before,result)=>{
       if(!session.editable()||session.state.doc.head!==(result?.head??before.state.doc.head))return null;
@@ -41,7 +42,7 @@ export async function createRecordValues(session,snapshot=session){
       }catch(error){failures.set(field.id,error);}
     })]);
     const projection=createPortableProjection({app,io,state,table,view,rows:[row],path:sourcePath,
-      cache:session.projectionCache,people:members,attachment,active,mutate,editable:session.editable(),language:currentLanguage(),
+      cache:session.projectionCache,people:members,attachment,active,mutate,editable,language:currentLanguage(),
       retain:(operation,error,text)=>session.retain(operation,state,error,text),notify:message=>new Notice(message),
       openRow:session.options.openRelated,
       value:(record,id)=>{
@@ -76,7 +77,7 @@ export async function createRecordValues(session,snapshot=session){
       const field=projection.props.fieldFor(prop);
       const rowPath=session.file?.path;
       if(!active()||!rowPath||file!==projection.fileFor(row.id)||
-        !['select','multi'].includes(field?.type)||field.people)return null;
+        !['select','multi','status'].includes(field?.type)||field.people)return null;
       const locate=recordOptionAnchor(anchor,session.document,rowPath,field.id);
       if(!locate)return null;
       return {current:()=>{
