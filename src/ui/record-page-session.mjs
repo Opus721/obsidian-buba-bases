@@ -239,7 +239,7 @@ export class RecordPageSession{
   }
 
   makeBody(){
-    const body=new RecordPageBody({app:this.app,file:this.file,current:()=>({...this.current(),editable:this.editable()}),editable:()=>this.editable(),
+    const body=new RecordPageBody({app:this.app,keyScope:this.keyScope,file:this.file,current:()=>({...this.current(),editable:this.editable()}),editable:()=>this.editable(),
       commit:async (value,previous,base)=>{
         const operation={op:'body.set',rowId:this.rowId,value};
         if(this.row.body!==previous){const error=staleError();await this.retain(operation,base,error,value);throw error;}

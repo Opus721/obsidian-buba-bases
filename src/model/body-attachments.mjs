@@ -8,7 +8,23 @@ export function checkedAttachmentMember(path){
   return path;
 }
 const wiki=/^(!?)\[\[(attachments\/[a-zA-Z0-9._/-]+)(?:\|([^\]\n]*))?\]\]/;
-const markdown=/^(!?)\[([^\]\n]*)\]\(<?(attachments\/[a-zA-Z0-9._/-]+)>?\)/;
+const markdown=/^(!?)\[([^\]\n]*)\]\((?:<(attachments\/[a-zA-Z0-9._/-]+)>|(attachments\/[a-zA-Z0-9._/-]+))\)/;
+const standaloneMarkdown=/^(!?)\[([^\[\]\r\n]*)\]\((?:<([^<>\s()]+)>|([^<>\s()]+))\)$/;
+
+// Source-only parsing for the block controls. The caller still checks whether the
+// line is a block in its document, where indentation may be list indentation.
+export function standaloneAttachmentLink(source){
+  if(typeof source!=='string'||/[\r\n]/.test(source))return null;
+  const offset=/^[ \t]*/.exec(source)[0].length;
+  const line=source.slice(offset).replace(/[ \t]+$/,'');
+  const candidate=wiki.exec(line);
+  const w=candidate?.[0]===line?candidate:null;
+  const m=w?null:standaloneMarkdown.exec(line);
+  if(!w&&!m)return null;
+  let member;
+  try{member=checkedAttachmentMember(w?w[2]:m[3]??m[4]);}catch{return null;}
+  return {member,embed:(w??m)[1]==='!',label:w?w[3]??'':m[2],offset};
+}
 export function planBodyMarkdown(body,token=crypto.randomUUID().replaceAll('-','')){
   if(typeof body!=='string')throw Error('Expected Markdown body');
   const prefix='BubaMedia'+token+'X',refs=[],originals=new Map();
@@ -42,7 +58,7 @@ export function planBodyMarkdown(body,token=crypto.randomUUID().replaceAll('-','
     if(char==='!'||char==='['){
       const slice=body.slice(pos),w=wiki.exec(slice),m=w?null:markdown.exec(slice),match=w??m;
       if(match){
-        const member=w?w[2]:m[3];
+        const member=w?w[2]:m[3]??m[4];
         try{checkedAttachmentMember(member);}catch{output+=match[0];pos+=match[0].length;lineStart=false;continue;}
         const marker=prefix+refs.length+'Z';
         refs.push({member,embed:match[1]==='!',label:w?w[3]??'':m[2],marker});

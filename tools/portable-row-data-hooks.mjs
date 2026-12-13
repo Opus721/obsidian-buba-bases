@@ -1,4 +1,5 @@
 import {readBubaStatusSource} from './buba-status-source.mjs';
+import {applyRecordOptionOrder} from './record-option-order-sources.mjs';
 import {basename,join,relative} from 'node:path';
 import {frozenBubaSource} from './buba-source.mjs';
 
@@ -293,7 +294,9 @@ export function portableRowDataSources(source=frozenBubaSource){
       build.onLoad({filter:/(?:files|cells|db|relation-picker|status-cell|tags-cell|date-cell|value-anchor|child-rows|file-thumbnail)\.ts$/},async({path})=>{
         const filename=relative(platform,path).replaceAll('\\','/');
         if(!filename.startsWith('bases/ui/')&&filename!=='previews/file-thumbnail.ts')return;
-        return {contents:patchPortableRowData(basename(path),await readBubaStatusSource(source,'src/platform/'+filename)),loader:'ts'};
+        const name=basename(path);
+        const frozen=await readBubaStatusSource(source,'src/platform/'+filename);
+        return {contents:applyRecordOptionOrder(name,patchPortableRowData(name,frozen)),loader:'ts'};
       });
     }
   };

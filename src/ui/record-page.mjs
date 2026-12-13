@@ -30,6 +30,7 @@ export async function openRecordPage(options){
   try{frame=await recordFrame(app,mode,record.title(),origin);}
   catch(error){record.values.dispose();throw error;}
   if(signal?.aborted){frame.close();record.values.dispose();return;}
+  record.keyScope=frame.scope;
   const pageSet=openPages.get(plugin);
   frame.containerEl.addClass('buba-portable-record','buba-portable-view');
   record.document=origin?.view.containerEl.ownerDocument??frame.contentEl.ownerDocument;

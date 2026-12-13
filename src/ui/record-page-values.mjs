@@ -12,6 +12,7 @@ import {readRowBacklinks} from '../model/row-backlinks.mjs';
 import {createPortableAttachmentHooks} from './attachments.mjs';
 import {openRelationPicker} from '../../vendor/buba-obsidian/src/platform/bases/ui/relation-picker.ts';
 import {createPortableProjection} from './portable-buba-data.mjs';
+import {recordOptionAnchor} from './record-option-order.ts';
 
 export async function createRecordValues(session,snapshot=session){
   const {app,sourcePath,document}=session,{io,state,row}=snapshot;
@@ -70,6 +71,29 @@ export async function createRecordValues(session,snapshot=session){
     projection.db.portable.openStatusProperty=(anchor,prop,options)=>{
       if(anchor.isConnected&&recordStatusAddress(anchor,projection.fileFor(row.id),prop))
         return session.fieldMenus().openProperty(anchor,prop,options);
+    };
+    projection.db.portable.recordOptionPicker=(anchor,file,prop)=>{
+      const field=projection.props.fieldFor(prop);
+      const rowPath=session.file?.path;
+      if(!active()||!rowPath||file!==projection.fileFor(row.id)||
+        !['select','multi'].includes(field?.type)||field.people)return null;
+      const locate=recordOptionAnchor(anchor,session.document,rowPath,field.id);
+      if(!locate)return null;
+      return {current:()=>{
+        if(!session.isOpen()||!session.values||session.file?.path!==rowPath)return null;
+        const anchor=locate();
+        if(!anchor)return null;
+        const next=pageValueContext(session,field.id);
+        if(!next.prop)return null;
+        const live=next.db.schema(next.prop);
+        if(live.id!==field.id||live.type!==field.type||live.people||!next.db.portable.canWrite(next.file,next.prop))return null;
+        return {...next,anchor};
+      }};
+    };
+    projection.db.portable.openRecordOptionProperty=(anchor,prop,options)=>{
+      const binding=projection.db.portable.recordOptionPicker(anchor,projection.fileFor(row.id),prop);
+      const current=binding?.current();
+      return current&&session.structureEditable()?session.fieldMenus().openProperty(current.anchor,current.prop,options):null;
     };
     preparing=false;
     return {projection,people:members,dispose:()=>attachment.dispose()};

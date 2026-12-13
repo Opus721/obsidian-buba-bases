@@ -93,7 +93,8 @@ function firstTextLine(el) {
   }
   return line;
 }
-var widgetSelector = ".cm-table-widget, .cm-embed-block, .internal-embed, .mermaid, .math-block";
+var compactLinkSelector = ".buba-page-block-link";
+var widgetSelector = compactLinkSelector + ", .cm-table-widget, .cm-embed-block, .internal-embed, .mermaid, .math-block";
 function renderedLine(view, pos) {
   const at = view.domAtPos(pos);
   let node = at.node;
@@ -103,7 +104,7 @@ function renderedLine(view, pos) {
 }
 function renderedAt(view, block) {
   const line = renderedLine(view, block.from);
-  const selector = block.kind === "table" ? ".cm-table-widget" : block.kind === "code" ? ".mermaid" : block.kind === "image" || block.kind === "embed" || block.kind === "math" || block.kind === "html" ? widgetSelector : null;
+  const selector = block.kind === "table" ? ".cm-table-widget" : block.kind === "code" ? ".mermaid" : block.kind === "image" || block.kind === "embed" || block.kind === "math" || block.kind === "html" ? widgetSelector : compactLinkSelector;
   if (selector) {
     const owned = line?.matches(selector) ? line : line?.querySelector(selector);
     if (owned) return owned;
@@ -134,10 +135,11 @@ function blockGeometry(view, block) {
   const cmTop = view.documentTop + view.lineBlockAt(block.from).top;
   const cmBottom = view.documentTop + view.lineBlockAt(Math.max(block.from, block.to - 1)).bottom;
   const table = block.kind === "table" || block.kind === "html" ? selfOrChild(line, "table") : null;
-  let media;
-  if (block.kind === "image" || block.kind === "embed" || block.kind === "math" || block.kind === "rule") {
+  // Portable Markdown attachment links can be paragraphs before their widget is mounted.
+  let media = table ? null : selfOrChild(line, compactLinkSelector);
+  if (!media && (block.kind === "image" || block.kind === "embed" || block.kind === "math" || block.kind === "rule")) {
     media = selfOrChild(line, ".pdf-embed,.canvas-embed,.bases-embed") ?? selfOrChild(line, "img:not(.cm-widgetBuffer),video,audio,iframe,hr,mjx-container") ?? selfOrChild(line, ".internal-embed,.math-block,.cm-embed-block");
-  } else if (block.kind === "code") {
+  } else if (!media && block.kind === "code") {
     const diagram = selfOrChild(line, ".mermaid");
     if (diagram) media = diagram.closest(".cm-embed-block.cm-lang-mermaid") ?? diagram;
   }
@@ -152,7 +154,7 @@ function blockGeometry(view, block) {
   const glyph = run?.rect;
   const footnoteMarker = line?.matches(".HyperMD-footnote") ? painted(line.querySelector(".cm-hmd-footnote")) : null;
   const header = media?.querySelector(
-    ".bases-header .bases-toolbar-item svg, .pdf-toolbar, .markdown-embed-title, .embed-title"
+    ".buba-link-row-icon, .bases-header .bases-toolbar-item svg, .pdf-toolbar, .markdown-embed-title, .embed-title"
   );
   const first = painted(table?.querySelector("tr")) ?? object ?? glyph ?? itemMarker ?? footnoteMarker;
   const firstTop = first?.top ?? cmTop;
@@ -259,7 +261,9 @@ function markdownDropAt(view, text, x, y, source) {
 // Buba Obsidian record editor / src/bases/markdown-block-editing.ts
 import { EditorSelection, Prec, Transaction } from "@codemirror/state";
 import { EditorView, ViewPlugin as ViewPlugin2 } from "@codemirror/view";
-import { Platform, setIcon } from "obsidian";
+import { Platform, Scope, setIcon } from "obsidian";
+import { blockMenuText, setBlockMenuLanguage, showBlockMenu } from "./record-block-menu.mjs";
+import { recordBlockObjects } from "./record-block-objects.mjs";
 import {
   markdownBlockAt as markdownBlockAt3,
   markdownItemInsertion as markdownItemInsertion2,
@@ -285,6 +289,7 @@ function pickLanguage(tag) {
 }
 function setLanguage(language) {
   current = language;
+  setBlockMenuLanguage(language);
 }
 function translate(dictionary, key, vars, languageOverride) {
   const selected = languageOverride ?? current;
@@ -425,7 +430,7 @@ var markdownBlockPresentation = [
 var visibleHandle = /* @__PURE__ */ new WeakMap();
 var _events, _drag, _current, _preview, _cachedDoc, _text, _frame, _hoverFrame, _hoverPoint, _hideTimer, _anchorObserver, _observed, _MarkdownBlockControls_instances, hoverAt_fn, refreshHover_fn, available_fn, document_fn, keep_fn, observe_fn, hide_fn, hideSoon_fn, show_fn, hoverBlock_fn, plan_fn, start_fn, over_fn, finish_fn, cancel_fn, apply_fn, moveWithKey_fn;
 var MarkdownBlockControls = class {
-  constructor(view, writable) {
+  constructor(view, writable, host) {
     __privateAdd(this, _MarkdownBlockControls_instances);
     __publicField(this, "view");
     __publicField(this, "writable");
@@ -445,6 +450,9 @@ var MarkdownBlockControls = class {
     __privateAdd(this, _observed, null);
     this.view = view;
     this.writable = writable;
+    this.host = host;
+    this.focusFrame = null;
+    this.gripScope = null;
     const doc = view.dom.ownerDocument;
     view.dom.classList.add("buba-block-editor");
     const Observer = doc.defaultView?.ResizeObserver;
@@ -452,8 +460,10 @@ var MarkdownBlockControls = class {
     const handle = this.handle = doc.createElement("button");
     handle.type = "button";
     handle.classList.add("clickable-icon", "buba-markdown-block-handle");
-    handle.setAttribute("aria-label", t("dragToMove"));
-    handle.title = t("dragToMove");
+    const handleLabel = host ? blockMenuText("blockHandle") : t("dragToMove");
+    handle.setAttribute("aria-label", handleLabel);
+    handle.title = handleLabel;
+    if (host) handle.setAttribute("aria-haspopup", "menu");
     handle.hidden = true;
     setIcon(handle, "grip-vertical");
     this.marker = doc.createElement("div");
@@ -462,12 +472,17 @@ var MarkdownBlockControls = class {
     this.marker.setAttribute("aria-hidden", "true");
     handle.classList.add("buba-portable-markdown-overlay");
     this.marker.classList.add("buba-portable-markdown-overlay");
-    doc.body.append(handle, this.marker);
+    // Keep the focusable grip inside the active modal, above its scrolling content.
+    const modal = view.dom.closest(".modal");
+    this.gripParentScope = modal ? host?.keyScope : host?.app?.scope;
+    (modal ?? doc.body).append(handle);
+    doc.body.append(this.marker);
     const events = { signal: __privateGet(this, _events).signal };
     const hover = (event) => {
       if (__privateGet(this, _drag) || event.buttons || event.pointerType === "touch") return;
       const hit = event.target;
       if (!hit?.closest) return;
+      if (this.handleHasFocus) return __privateMethod(this, _MarkdownBlockControls_instances, refreshHover_fn).call(this);
       if (this.handle.contains(hit)) {
         __privateSet(this, _hoverPoint, { x: event.clientX, y: event.clientY });
         return __privateMethod(this, _MarkdownBlockControls_instances, keep_fn).call(this);
@@ -479,7 +494,7 @@ var MarkdownBlockControls = class {
     doc.addEventListener(
       "pointerout",
       (event) => {
-        if (!event.relatedTarget && !__privateGet(this, _drag)) {
+        if (!event.relatedTarget && !__privateGet(this, _drag) && !this.handleHasFocus) {
           __privateSet(this, _hoverPoint, null);
           __privateMethod(this, _MarkdownBlockControls_instances, hide_fn).call(this);
         }
@@ -487,12 +502,33 @@ var MarkdownBlockControls = class {
       { ...events, capture: true }
     );
     view.dom.addEventListener("focusout", () => __privateMethod(this, _MarkdownBlockControls_instances, hideSoon_fn).call(this), events);
+    handle.addEventListener("focus", () => {
+      __privateSet(this, _hoverPoint, null);
+      this.trackFocusedBlock();
+      this.pushGripScope();
+    }, events);
     handle.addEventListener("pointerenter", () => __privateMethod(this, _MarkdownBlockControls_instances, keep_fn).call(this), events);
     handle.addEventListener("pointerleave", () => __privateMethod(this, _MarkdownBlockControls_instances, hideSoon_fn).call(this), events);
-    handle.addEventListener("blur", () => __privateMethod(this, _MarkdownBlockControls_instances, hideSoon_fn).call(this), events);
+    handle.addEventListener("blur", () => {
+      this.popGripScope();
+      this.stopFocusTracking();
+      __privateMethod(this, _MarkdownBlockControls_instances, hideSoon_fn).call(this);
+    }, events);
     handle.addEventListener("pointerdown", (e) => __privateMethod(this, _MarkdownBlockControls_instances, start_fn).call(this, e), events);
     handle.addEventListener("pointermove", (e) => __privateMethod(this, _MarkdownBlockControls_instances, over_fn).call(this, e), events);
     handle.addEventListener("pointerup", (e) => __privateMethod(this, _MarkdownBlockControls_instances, finish_fn).call(this, e), events);
+    if (host) {
+      handle.addEventListener("contextmenu", (e) => {
+        const block = __privateGet(this, _current);
+        if (!block || __privateGet(this, _drag)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        showBlockMenu(view, host, block, { x: e.clientX, y: e.clientY });
+      }, events);
+      handle.addEventListener("click", (e) => {
+        if (e.detail === 0) this.openKeyboardMenu();
+      }, events);
+    }
     handle.addEventListener("lostpointercapture", () => __privateMethod(this, _MarkdownBlockControls_instances, cancel_fn).call(this), events);
     handle.addEventListener("pointercancel", () => __privateMethod(this, _MarkdownBlockControls_instances, cancel_fn).call(this), events);
     handle.addEventListener("dragstart", (e) => e.preventDefault(), events);
@@ -509,7 +545,8 @@ var MarkdownBlockControls = class {
       { ...events, capture: true }
     );
     const relayout = () => {
-      if (__privateGet(this, _drag) || !__privateGet(this, _hoverPoint)) __privateMethod(this, _MarkdownBlockControls_instances, cancel_fn).call(this);
+      if (__privateGet(this, _drag) || (!this.handleHasFocus && !__privateGet(this, _hoverPoint)))
+        __privateMethod(this, _MarkdownBlockControls_instances, cancel_fn).call(this);
       else __privateMethod(this, _MarkdownBlockControls_instances, refreshHover_fn).call(this);
     };
     doc.addEventListener("scroll", relayout, { ...events, capture: true, passive: true });
@@ -522,6 +559,78 @@ var MarkdownBlockControls = class {
       events
     );
     doc.defaultView?.addEventListener("resize", relayout, events);
+  }
+  get handleHasFocus() {
+    return this.handle.ownerDocument.activeElement === this.handle;
+  }
+  openKeyboardMenu() {
+    const handle = this.handle;
+    if (!handle.isConnected || handle.hidden || __privateGet(this, _drag)) return false;
+    const block = this.handleHasFocus ? this.repositionFocusedBlock() : __privateGet(this, _current);
+    if (!block) return false;
+    const rect = handle.getBoundingClientRect();
+    showBlockMenu(this.view, this.host, block, { x: rect.left, y: rect.bottom });
+    return true;
+  }
+  pushGripScope() {
+    const keymap = this.host?.app?.keymap;
+    const handle = this.handle;
+    if (!keymap || !this.gripParentScope || this.gripScope ||
+        !this.handleHasFocus || !handle.isConnected || handle.hidden) return;
+    const scope = new Scope(this.gripParentScope);
+    // Obsidian may consume Enter in its window keymap before the native button sees it.
+    scope.register([], "Enter", (event) => {
+      if (this.gripScope !== scope || event.target !== handle || !this.handleHasFocus ||
+          !handle.isConnected || handle.hidden || __privateGet(this, _drag) ||
+          event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+          event.key !== "Enter" || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      if (event.repeat || this.openKeyboardMenu()) return false;
+    });
+    this.gripScope = scope;
+    keymap.pushScope(scope);
+  }
+  popGripScope() {
+    const scope = this.gripScope;
+    if (!scope) return;
+    this.gripScope = null;
+    this.host.app.keymap.popScope(scope);
+  }
+  repositionFocusedBlock() {
+    const block = __privateGet(this, _current);
+    if (!block || __privateGet(this, _cachedDoc) !== this.view.state.doc) {
+      __privateMethod(this, _MarkdownBlockControls_instances, cancel_fn).call(this);
+      return null;
+    }
+    __privateMethod(this, _MarkdownBlockControls_instances, show_fn).call(this, block);
+    return this.handle.hidden ? null : block;
+  }
+  trackFocusedBlock() {
+    const win = this.handle.ownerDocument.defaultView;
+    if (!win || this.focusFrame !== null) return;
+    let previous;
+    const check = () => {
+      this.focusFrame = null;
+      if (!this.handleHasFocus || !this.handle.isConnected || this.handle.hidden) {
+        this.popGripScope();
+        return;
+      }
+      if (!__privateGet(this, _current) || __privateGet(this, _drag)) return;
+      // A preceding embed can shift the line without resizing it or scrolling the editor.
+      const anchor = __privateGet(this, _observed) ?? this.view.contentDOM;
+      const {left, top, right, bottom} = anchor.getBoundingClientRect();
+      if (previous?.anchor !== anchor || previous.left !== left || previous.top !== top ||
+          previous.right !== right || previous.bottom !== bottom) {
+        previous = {anchor, left, top, right, bottom};
+        if (!this.repositionFocusedBlock()) return;
+      }
+      this.focusFrame = win.requestAnimationFrame(check);
+    };
+    check();
+  }
+  stopFocusTracking() {
+    if (this.focusFrame === null) return;
+    this.handle.ownerDocument.defaultView?.cancelAnimationFrame(this.focusFrame);
+    this.focusFrame = null;
   }
   update(update) {
     if (update.docChanged) __privateMethod(this, _MarkdownBlockControls_instances, cancel_fn).call(this);
@@ -578,11 +687,15 @@ hoverAt_fn = function(x, y, hit) {
 // PDF and other embeds finish layout after the pointer may already be motionless in the rail.
 refreshHover_fn = function() {
   const win = this.view.dom.ownerDocument.defaultView;
-  if (!win || !__privateGet(this, _hoverPoint) || __privateGet(this, _hoverFrame) !== null || __privateGet(this, _drag)) return;
+  if (!win || (!this.handleHasFocus && !__privateGet(this, _hoverPoint)) ||
+      __privateGet(this, _hoverFrame) !== null || __privateGet(this, _drag)) return;
   __privateSet(this, _hoverFrame, win.requestAnimationFrame(() => {
     __privateSet(this, _hoverFrame, null);
+    if (__privateGet(this, _drag)) return;
+    // Reposition the keyboard grip without selecting whatever moved under the pointer.
+    if (this.handleHasFocus) return this.repositionFocusedBlock();
     const point = __privateGet(this, _hoverPoint);
-    if (!point || __privateGet(this, _drag)) return;
+    if (!point) return;
     const hit = this.handle.ownerDocument.elementFromPoint(point.x, point.y);
     if (hit && this.handle.contains(hit) && __privateGet(this, _current)) {
       __privateMethod(this, _MarkdownBlockControls_instances, show_fn).call(this, __privateGet(this, _current));
@@ -611,6 +724,8 @@ observe_fn = function(anchor) {
   if (anchor) __privateGet(this, _anchorObserver)?.observe(anchor);
 };
 hide_fn = function() {
+  this.popGripScope();
+  this.stopFocusTracking();
   __privateMethod(this, _MarkdownBlockControls_instances, observe_fn).call(this, null);
   __privateMethod(this, _MarkdownBlockControls_instances, keep_fn).call(this);
   if (this.handle.hidden && this.marker.hidden && !__privateGet(this, _current)) return;
@@ -625,7 +740,7 @@ hideSoon_fn = function() {
   const win = this.view.dom.ownerDocument.defaultView;
   if (!win || __privateGet(this, _drag)) return;
   __privateSet(this, _hideTimer, win.setTimeout(() => {
-    if (!__privateGet(this, _drag) && this.handle !== this.handle.ownerDocument.activeElement && !this.handle.matches(":hover"))
+    if (!__privateGet(this, _drag) && !this.handleHasFocus && !this.handle.matches(":hover"))
       __privateMethod(this, _MarkdownBlockControls_instances, hide_fn).call(this);
   }, 140));
 };
@@ -656,7 +771,7 @@ show_fn = function(block) {
   });
   const active = visibleHandle.get(this.handle.ownerDocument);
   if (active && active !== this) {
-    if (__privateGet(active, _drag)) return;
+    if (__privateGet(active, _drag) || active.handleHasFocus) return;
     __privateMethod(_a2 = active, _MarkdownBlockControls_instances, hide_fn).call(_a2);
   }
   __privateMethod(this, _MarkdownBlockControls_instances, observe_fn).call(this, anchor);
@@ -724,6 +839,10 @@ finish_fn = function(e) {
   const target = drag.active && __privateMethod(this, _MarkdownBlockControls_instances, available_fn).call(this) && drag.doc === this.view.state.doc ? markdownDropAt(this.view, __privateMethod(this, _MarkdownBlockControls_instances, document_fn).call(this), e.clientX, e.clientY, drag.source) : null;
   const move = target && __privateMethod(this, _MarkdownBlockControls_instances, plan_fn).call(this, drag.source, target);
   __privateMethod(this, _MarkdownBlockControls_instances, cancel_fn).call(this);
+  if (!drag.active && this.host && drag.doc === this.view.state.doc &&
+      Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) {
+    return showBlockMenu(this.view, this.host, drag.source, { x: e.clientX, y: e.clientY });
+  }
   __privateMethod(this, _MarkdownBlockControls_instances, apply_fn).call(this, move);
 };
 cancel_fn = function() {
@@ -787,10 +906,12 @@ function blockEnter(view, soft) {
   });
   return true;
 }
-function markdownBlockEditing(writable) {
+function markdownBlockEditing(writable, context) {
+  const host = context ? { ...context, writable } : undefined;
   return [
     markdownBlockPresentation,
-    Platform.isMobile ? Prec.highest(EditorView.domEventHandlers({ dragstart: () => true, drop: () => true })) : ViewPlugin2.define((view) => new MarkdownBlockControls(view, writable)),
+    host ? Prec.highest(recordBlockObjects(host, showBlockMenu, renderedAt)) : [],
+    Platform.isMobile ? Prec.highest(EditorView.domEventHandlers({ dragstart: () => true, drop: () => true })) : ViewPlugin2.define((view) => new MarkdownBlockControls(view, writable, host)),
     Prec.highest(
       EditorView.domEventHandlers({
         keydown(event, view) {
