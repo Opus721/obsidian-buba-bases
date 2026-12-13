@@ -87,6 +87,17 @@ The database stores unencrypted records, embedded files, and revision history. E
 
 Ordinary database use is local and works offline without an account or payment. The plugin reads and writes databases in the active vault and accesses files you select for import or export, including desktop export to a folder outside the vault. Following an external link opens its destination through Obsidian or the browser. Copy and paste actions use the system clipboard. Rejected edits can be stored in Obsidian's local profile, including Android's app-private storage. Desktop writes use local file locks, including a temporary socket under `/tmp` on macOS. The optional CLI works with paths you pass to it.
 
+## Agent skill
+
+Use [buba-bases](skills/buba-bases/SKILL.md) to let an agent inspect a local database, populate typed rows, edit record pages and import embedded files. The skill uses Node.js 22+ and the verified CLI. Obsidian can stay closed.
+
+```sh
+skills-manager-cli skills install https://github.com/Opus721/obsidian-buba-bases/tree/main/skills/buba-bases
+skills-manager-cli skills deploy buba-bases --agent codex
+```
+
+Choose the target agent installed on your machine. In a new session, try “Use buba-bases to list the tables and views in Trail log.bubabase without changing the file.” The [setup instructions](skills/buba-bases/SKILL.md#run) include an offline option.
+
 ## License
 
 Buba Bases is made by Opus721 and reuses interface components from Buba. [Opus721](https://github.com/Opus721) · [MIT license](LICENSE) · [Third-party notices](THIRD-PARTY-LICENSES.md)
