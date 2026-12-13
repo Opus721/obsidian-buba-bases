@@ -8,6 +8,8 @@
 
 These editor changes follow Buba Obsidian 1.7.5. [Source details](vendor/README.md)
 
+[Android 1.0.4 manual package](https://github.com/Opus721/obsidian-buba-bases/releases/download/1.0.4/Buba-Bases-Android-1.0.4.zip)
+
 ## 1.0.3
 
 - Preview supported images, videos, TXT files, and PDFs in Obsidian. Browse PDFs up to 64 MiB using Obsidian's PDF.js. On mobile, export files manually to use them in an external app.

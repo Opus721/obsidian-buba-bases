@@ -14,6 +14,7 @@ The desktop screenshots show the fictional Coastal Field Guide in a manually ins
 - **Board.** Group cards by a property such as status and move records between columns.
 - **List.** Scan records in a compact layout and group them by a property, such as terrain in the field guide.
 - **Record pages.** Open any record to edit its properties and Markdown, add files, or continue a discussion. Attachments added to a record's **Files** property or embedded in its body travel with the database.
+- **Block actions.** Use the handle next to a Markdown block to copy, cut, remove, or drag it. Removing an attachment link keeps the file in the database.
 - **Templates and CSV.** Use record templates for recurring layouts and defaults. Preview a CSV import before adding rows, or export a view to CSV. Use the `.bubabase` file to keep its attachments, configuration, and history together.
 
 ![Coastal Field Guide in Table view in light mode](docs/media/01-table.png)
@@ -32,7 +33,7 @@ Some secondary dialogs and error messages currently use Russian.
 
 Buba Bases requires **Obsidian 1.15.1 or later**. The Buba companion plugin and the Buba theme are optional. [Buba plugin](https://github.com/Opus721/obsidian-buba) · [Buba theme](https://github.com/Opus721/obsidian-buba-theme)
 
-- **Manual desktop installation.** Place `main.js`, `manifest.json`, and `styles.css` from the same build in `.obsidian/plugins/buba-portable-bases/` inside your vault. Restart Obsidian, turn on community plugins if prompted, and enable **Buba Bases** under **Settings → Community plugins**. [Desktop release 1.0.3](https://github.com/Opus721/obsidian-buba-bases/releases/tag/1.0.3)
+- **Manual desktop installation.** Place `main.js`, `manifest.json`, and `styles.css` from the same build in `.obsidian/plugins/buba-portable-bases/` inside your vault. Restart Obsidian, turn on community plugins if prompted, and enable **Buba Bases** under **Settings → Community plugins**. [Desktop release 1.0.4](https://github.com/Opus721/obsidian-buba-bases/releases/tag/1.0.4)
 - **Build from source.** With Node.js 22 or later, run `npm ci` followed by `npm run build` in the repository. The plugin files are in `dist/buba-portable-bases/`.
 - **Community directory.** On desktop, open **Settings → Community plugins → Browse** and install Buba Bases. [Buba Bases in the Obsidian Community directory](https://community.obsidian.md/plugins/buba-portable-bases)
 
@@ -40,7 +41,7 @@ Obsidian's core Bases plugin uses `.base` files to configure views of vault note
 
 ## Android manual installation
 
-Use the separate Android 1.0.3 package. Extract its `buba-portable-bases` folder into `.obsidian/plugins/` in your Android vault. Restart Obsidian and enable **Buba Bases** under **Settings → Community plugins**. To update it, replace the plugin files with those from the next Android package and reload Obsidian. [Android 1.0.3 ZIP](https://github.com/Opus721/obsidian-buba-bases/releases/download/1.0.3/Buba-Bases-Android-1.0.3.zip)
+Use the separate Android 1.0.4 package. Extract its `buba-portable-bases` folder into `.obsidian/plugins/` in your Android vault. Restart Obsidian and enable **Buba Bases** under **Settings → Community plugins**. To update it, replace the plugin files with those from the next Android package and reload Obsidian. [Android 1.0.4 ZIP](https://github.com/Opus721/obsidian-buba-bases/releases/download/1.0.4/Buba-Bases-Android-1.0.4.zip)
 
 The two builds share a plugin ID. If you sync vault files, keep each build installed separately on its platform and leave the **Installed community plugin list** and **Active community plugin list** sync settings off. [Obsidian Sync settings](https://obsidian.md/help/sync/settings)
 
