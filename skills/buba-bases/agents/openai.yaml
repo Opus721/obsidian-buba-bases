@@ -1,0 +1,4 @@
+interface:
+  display_name: "Buba Bases"
+  short_description: "Create and edit portable .bubabase databases"
+  default_prompt: "Use $buba-bases to inspect the selected .bubabase file, add the supplied records without duplicates, and verify the saved values."
