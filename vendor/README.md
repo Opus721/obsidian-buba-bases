@@ -8,7 +8,7 @@ Buba Bases 1.0.4 uses Buba Obsidian 1.7.5 as the behavior reference for these ed
 
 The adaptation covers the Markdown block-handle actions, compact links for the record's own attachments, and Select and Multi-select choice reordering in record-page field settings and unfiltered pickers. The attachment handle aligns with the file icon, and the compact row has a transparent background. Compact icons for child pages and nested bases, the child tree, and child-object management belong to the upstream page editor.
 
-Buba Bases 1.0.5 adapts the checkbox group labels and the Status, Select, and Multi-select option and selection fixes from Buba Obsidian 1.7.6. [Source commit `11d2f73cd130fd92a564b370eeab137482f0c4cf`](https://github.com/Opus721/obsidian-buba/commit/11d2f73cd130fd92a564b370eeab137482f0c4cf)
+Buba Bases 1.0.5 adapts the checkbox group labels and the Status, Select, and Multi-select option and selection fixes from Buba Obsidian 1.7.6. [Source commit `d9c7711a7d06bcc8da6928889d57a3a3fdcd671c`](https://github.com/Opus721/obsidian-buba/commit/d9c7711a7d06bcc8da6928889d57a3a3fdcd671c)
 
 The pre-extracted JavaScript and CSS in `src/model` and `src/ui` are checked in as build inputs. Their headers identify their original sources.
 
