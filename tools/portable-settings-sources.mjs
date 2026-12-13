@@ -14,7 +14,7 @@ export function portableSettingsSources(release=frozenBubaSource) {
   return {
     name: 'portable-buba-settings',
     setup(build) {
-      build.onLoad({filter: /[\\/](?:menus|filter-panel|mass-edit|field-panel|field-delete|field-extra|people-directory|person-rename|option-sets|csv-import|popover)\.ts$/}, async ({path: filename}) => {
+      build.onLoad({filter: /[\\/](?:menus|filter-panel|mass-edit|field-panel|field-delete|field-extra|people-directory|person-rename|option-sets|csv-import)\.ts$/}, async ({path: filename}) => {
         const file=path.relative(release,filename).replaceAll('\\','/');
         if (!file.startsWith('src/platform/bases/ui/')) return;
         let source = await readBubaStatusSource(release,file);

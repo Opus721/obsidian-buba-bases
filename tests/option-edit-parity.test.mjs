@@ -1,22 +1,34 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
+import { builtinModules } from 'node:module';
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
-import { transform } from 'esbuild';
+import { build, transform } from 'esbuild';
 import { addedSet, movedToSet, optionsBySet, pickValue, removedSet, renamedSet, setOne } from
   '../vendor/buba-obsidian/src/core/bases/labels.ts';
 import { frozenBubaSource, requireFrozenBubaSource } from '../tools/buba-source.mjs';
-import { readBubaStatusSource, verifyBubaStatusSources } from '../tools/buba-status-source.mjs';
+import { bubaStatusSources, readBubaStatusSource, verifyBubaStatusSources } from '../tools/buba-status-source.mjs';
+import { portableShellSources } from '../tools/portable-shell-sources.mjs';
 import { portableRowDataSources } from '../tools/portable-row-data-hooks.mjs';
 import { portableSettingsSources } from '../tools/portable-settings-sources.mjs';
 
+const root = fileURLToPath(new URL('../', import.meta.url));
+const productionPlugins = () => [
+  portableShellSources(), portableSettingsSources(frozenBubaSource),
+  portableRowDataSources(frozenBubaSource), bubaStatusSources(frozenBubaSource),
+];
 const loaders = [];
-for (const plugin of [portableRowDataSources(), portableSettingsSources()])
+for (const plugin of productionPlugins())
   plugin.setup({ onLoad: (spec, load) => loaders.push({ spec, load }) });
 async function source(name) {
   const path = join(frozenBubaSource, 'src/platform/bases/ui', name + '.ts');
-  const loader = loaders.find(({ spec }) => spec.filter.test(path));
-  assert.ok(loader, name);
-  return (await loader.load({ path })).contents;
+  for (const { spec, load } of loaders) {
+    if (!spec.filter.test(path)) continue;
+    const loaded = await load({ path });
+    if (loaded) return loaded.contents;
+  }
+  assert.fail('No production loader for ' + name);
 }
 
 function slice(text, first, last) {
@@ -322,6 +334,34 @@ test('frozen vendor remains unchanged while all five user-facing bridges load', 
   assert.doesNotMatch(original, /const resolvePicker =/);
 });
 
+test('the bundled table and status pickers call the production focus guard', async () => {
+  const buildSource = await readFile(join(root, 'tools/build.mjs'), 'utf8');
+  const order = buildSource.match(/plugins:\s*\[\s*(portableShellSources)\(\),\s*(portableSettingsSources)\(upstream\),\s*(portableRowDataSources)\(upstream\),\s*(bubaStatusSources)\(upstream\)/);
+  assert.ok(order, 'Update this integration test when production loader order changes');
+  const result = await build({
+    absWorkingDir: root, entryPoints: { main: 'src/ui/main.mjs' }, bundle: true, write: false,
+    format: 'cjs', platform: 'browser', target: 'es2020', outdir: 'dist/buba-portable-bases',
+    external: ['obsidian', 'electron', 'node:*', '@codemirror/*', '@lezer/*', ...builtinModules],
+    plugins: productionPlugins(), metafile: true,
+  });
+  assert.ok(Object.keys(result.metafile.inputs).some(file => file.endsWith('/platform/bases/ui/popover.ts')));
+  const bundle = result.outputFiles.find(file => file.path.endsWith('main.js')).text;
+  const functionSource = name => {
+    const matched = bundle.match(new RegExp('\\nfunction ' + name + '\\([^]*?\\n\\}'));
+    assert.ok(matched, name);
+    return matched[0];
+  };
+  const selectPicker = functionSource('openSelectPicker');
+  const guardName = selectPicker.match(/\b(focusSearch\d*)\(input\);/)?.[1];
+  assert.ok(guardName);
+  assert.ok(functionSource('openStatusPicker').includes(guardName + '(input);'));
+  assert.match(functionSource('openOptionEditor'), new RegExp(guardName + '\\(name\\d*, o\\d*\\.name\\);'));
+  const guard = functionSource(guardName);
+  assert.match(guard, /pop\.el\.ownerDocument === doc/);
+  assert.match(guard, /top && !top\.el\.contains\(input\)/);
+  assert.match(guard, /name\d*\.value !== originalName/);
+});
+
 test('open table and record pickers refresh case-only renames and serialize immediate clicks', async () => {
   for (const record of [false, true]) {
     const f = fixture({ record });
@@ -546,6 +586,37 @@ test('rename waits before selecting a color or removing, and an obsolete or refu
         ? ['rename', menu === 'green' ? 'configure' : 'remove'] : ['rename']);
     }
   }
+});
+
+test('the first delete from a reopened select option menu uses the confirmed name', async () => {
+  const f = fixture({type:'select'});
+  const parent = f.root.createDiv({cls:'buba-base-settings'});
+  let header;
+  const redraw = () => {
+    parent.empty();
+    header = parent.createDiv();
+  };
+  const open = () => {
+    const mounted = header;
+    return f.openEditor(parent.createEl('button'), redraw, () => parent.contains(mounted) ? f.context() : null);
+  };
+  redraw();
+  const first = open();
+  input(first.el).value = 'Нет';
+  input(first.el).fire('keydown', {key:'Enter'});
+  await ticks();
+  assert.equal(first.isClosed, true);
+  assert.equal(parent.isConnected, true);
+  assert.equal(f.state().field.options[1].name, 'Нет');
+
+  const second = open();
+  assert.equal(input(second.el).value, 'Нет');
+  click(row(second.el,'deleteOption'));
+  await ticks();
+  assert.deepEqual(f.calls.map(call => call.kind), ['rename','remove']);
+  assert.equal(second.isClosed,true);
+  assert.deepEqual(f.state().rows.one,['Дополнительно']);
+  assert.deepEqual(f.state().rows.two,['Ещё']);
 });
 
 function settings(f, type = 'multi') {
