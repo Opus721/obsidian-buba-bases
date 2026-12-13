@@ -3,6 +3,8 @@ import {EditorState,Prec,StateEffect} from '@codemirror/state';
 import {EditorView,keymap} from '@codemirror/view';
 import {taskText} from '../../vendor/buba-obsidian/src/bases/task-text.ts';
 import {setBodyTask} from '../model/body-tasks.mjs';
+import {standaloneAttachmentLink} from '../model/body-attachments.mjs';
+import {attachmentByMember} from '../storage/attachment-import.mjs';
 import {uniqueQuote} from '../model/released-records.mjs';
 import {previewBodyOffset,renderBodyMarkdown} from './body-attachments.mjs';
 import {bindRecordAttachmentInput} from './record-attachment-input.mjs';
@@ -10,6 +12,8 @@ import {bodyTypingScroll} from './released-record-ui.mjs';
 import {insertionRanges,markdownBlockEditing,recordEditorText} from './released-record-editor.mjs';
 import {recordTaskMarkers} from './record-task-markers.mjs';
 import {releaseMedia} from './attachment-open.mjs';
+import {openArchiveAttachment} from './attachments.mjs';
+import {refreshRecordBlockObjects} from './record-block-objects.mjs';
 
 const notice=error=>new Notice(error?.message??String(error));
 const noop=()=>{};
@@ -120,6 +124,47 @@ function markdownHost(app,file){
       }
     }
   });
+}
+
+// The editor needs a synchronous answer. The current archive index proves ownership
+// immediately. Resolve the display name once per member and archive snapshot.
+function editorAttachments(host,view,current,suspendInlineMedia){
+  const names=new Map();
+  let queued=false;
+  const refresh=()=>{
+    if(queued)return;
+    queued=true;
+    view.dom.ownerDocument.defaultView.requestAnimationFrame(()=>{
+      queued=false;
+      if(current()&&view.dom.isConnected)view.dispatch({effects:refreshRecordBlockObjects.of(null)});
+    });
+  };
+  return source=>{
+    const link=standaloneAttachmentLink(source);
+    if(!link)return null;
+    const {member}=link;
+    if(!current())return null;
+    const {io,state,signal}=host.current();
+    if(signal?.aborted||!state.archive.entries.has(member))return null;
+    let item=names.get(member);
+    if(item?.state!==state){
+      item={state,name:member.split('/').at(-1)};
+      names.set(member,item);
+      const pending=item;
+      void attachmentByMember(io,state,member).then(meta=>{
+        if(!current()||signal?.aborted||!view.dom.isConnected||host.current().state!==state||
+          names.get(member)!==pending||meta.name===pending.name)return;
+        pending.name=meta.name;
+        refresh();
+      }).catch(noop);
+    }
+    return {name:item.name,icon:'paperclip',open:()=>{
+      if(!current())return;
+      const context=host.current();
+      if(context.signal?.aborted||!context.state.archive.entries.has(member))return;
+      void openArchiveAttachment({app:host.app,...context,suspendInlineMedia},member).catch(notice);
+    }};
+  };
 }
 
 export class RecordPageBody extends Component{
@@ -335,9 +380,10 @@ export class RecordPageBody extends Component{
       native.view=view;
       const writable=()=>current()&&view?.dom.isConnected&&this.host.editable();
       if(view){
+        const attachment=editorAttachments(this.host,view,current,()=>this.suspendMedia());
         view.dispatch({effects:StateEffect.appendConfig.of([
           EditorState.changeFilter.of(writable),taskText,recordTaskMarkers(writable),
-          markdownBlockEditing(writable),bodyTypingScroll(host),insertionRanges,
+          markdownBlockEditing(writable,{app,attachment,keyScope:this.host.keyScope}),bodyTypingScroll(host),insertionRanges,
           Prec.highest(keymap.of([
             {key:'Mod-s',run:()=>{void this.save(native).catch(notice);return true;}},
             {key:'Mod-e',run:()=>{leave();return true;}}

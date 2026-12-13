@@ -1,0 +1,51 @@
+/* Buba Obsidian 1.7.4 90d5703bc (MIT). See vendor/README.md. */
+@scope (.buba-portable-record) {
+
+.buba-base-page-body .buba-page-block-link {
+  display: inline-flex;
+  width: 100%;
+  vertical-align: middle;
+  align-items: center;
+  border-radius: var(--buba-radius, var(--radius-m));
+}
+
+.buba-base-page-body .buba-page-block-link > button.buba-link-row-open {
+  flex: 1;
+  min-width: 0;
+  height: var(--buba-row, 32px);
+  justify-content: flex-start;
+  gap: var(--buba-gap-pair, var(--size-4-2));
+  padding: 0;
+  font: inherit;
+  color: var(--text-normal);
+  background: transparent;
+  box-shadow: none;
+  cursor: var(--cursor);
+}
+
+.buba-base-page-body .buba-page-block-link .buba-link-row-icon {
+  flex: none;
+  display: flex;
+  color: var(--text-muted);
+}
+
+.buba-base-page-body .buba-page-block-link > .buba-link-row-more {
+  opacity: 0;
+}
+
+.buba-base-page-body .buba-page-block-link:is(:hover, :focus-within, .is-mobile) > .buba-link-row-more {
+  opacity: 1;
+}
+
+.buba-base-page-body .buba-page-block-link.is-mobile > button {
+  min-height: var(--buba-touch, 44px);
+  min-width: var(--buba-touch, 44px);
+}
+
+.buba-base-page-body .buba-page-block-link .buba-link-row-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+}

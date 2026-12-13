@@ -513,6 +513,7 @@ export function createPortableMenus({
         setOrder:order=>setOrder(order),
       },
       portableSettings:{
+        recordOptionOrder:standalone,
         settled:session.settled,
         bindHistoryKeys:bindMenuHistory,
         peopleLabel:()=>currentLanguage()==='ru'?'Исполнители базы':'Database people',

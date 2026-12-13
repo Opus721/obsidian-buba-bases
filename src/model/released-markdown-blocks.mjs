@@ -1,4 +1,6 @@
-/* Buba Obsidian 1.7.1 34ff2046fb9f5aead99b8a97de643680f0b9a65b (MIT). See vendor/README.md. */
+/* Buba Obsidian 1.7.1 34ff2046fb9f5aead99b8a97de643680f0b9a65b (MIT). See vendor/README.md.
+ * Block operations adapted from 90d5703bcc54f56485a985e0b75e0186093f78d8.
+ */
 
 // node_modules/markdown-it/dist/browser/markdown-it.esm.min.mjs
 var e = Object.defineProperty;
@@ -3098,11 +3100,28 @@ function linesOf(doc) {
   lines.push({ id: lines.length, text: doc.slice(start), eol: "" });
   return lines;
 }
+function isPortableAttachmentLink(line, inline) {
+  if (inline[0]?.type !== "link_open" || inline.at(-1)?.type !== "link_close") return false;
+  const link = /^\[[^\]\r\n]*\]\(([^()\r\n]+)\)$/.exec(line);
+  if (!link) return false;
+  const address = link[1];
+  const member = address.startsWith("<") && address.endsWith(">") ? address.slice(1, -1) : address;
+  // Match the member syntax used by planBodyMarkdown, excluding path aliases and traversal.
+  return /^attachments\/[a-zA-Z0-9._/-]+$/.test(member) &&
+    inline[0].attrGet("href") === member &&
+    member.split("/").every((part) => part && part !== "." && part !== "..");
+}
 function embedKind(raw, inline) {
   const line = raw.trim();
-  const wiki = /^!\[\[([^\]]+)\]\]$/.exec(line);
+  // A standalone wiki link can be moved independently even between two lines of prose.
+  if (/^\[\[[^[\]\n]+\]\]$/.test(line) || isPortableAttachmentLink(line, inline)) return "embed";
+  const wiki = /^!\[\[([^[\]]+)\]\]$/.exec(line);
   const markdownImage = inline.length === 1 && inline[0]?.type === "image";
-  const path = wiki && inline.length === 1 && inline[0]?.type === "text" ? wiki[1].split(/[|#]/)[0] : markdownImage ? String(inline[0].attrGet("src") ?? "") : void 0;
+  const path = wiki
+    ? wiki[1].split(/[|#]/)[0]
+    : markdownImage
+      ? String(inline[0].attrGet("src") ?? "")
+      : void 0;
   if (path === void 0) return null;
   const ext = path.split(/[?#]/)[0].split(".").at(-1).toLowerCase();
   if (AUDIO_EXTS.has(ext) || VIDEO_EXTS.has(ext) || OWN_VIEW_EXTS.has(ext)) return "embed";
@@ -3213,17 +3232,23 @@ function indexLines(lines, defaultEol, includeFrontmatter = true) {
     }
     if (token.type === "paragraph_open") {
       const parts = [[]];
+      const nestedBreaks = new Set();
       for (const c2 of tokens[i2 + 1]?.children ?? []) {
-        if (c2.type === "softbreak" || c2.type === "hardbreak") parts.push([]);
-        else parts.at(-1).push(c2);
+        if (c2.type === "softbreak" || c2.type === "hardbreak") {
+          if (c2.level > 0) nestedBreaks.add(parts.length);
+          parts.push([]);
+        } else parts.at(-1).push(c2);
       }
       let start = first + (parent?.first === first ? 1 : 0);
       const flush = (until) => {
         if (start < until) add(start, until, "paragraph", parent);
       };
       for (let n2 = start; n2 < end && parts.length === end - first; n2++) {
+        const part = n2 - first;
+        // An object can split a paragraph only at line breaks outside enclosing inline markup.
+        if (nestedBreaks.has(part) || nestedBreaks.has(part + 1)) continue;
         const raw = lines[n2].text;
-        const kind = embedKind(raw, parts[n2 - first]) ?? (/^\s*\^[\w-]+\s*$/.test(raw) ? "protected" : null);
+        const kind = embedKind(raw, parts[part]) ?? (/^\s*\^[\w-]+\s*$/.test(raw) ? "protected" : null);
         if (kind) {
           flush(n2);
           add(n2, n2 + 1, kind, parent);
@@ -3563,6 +3588,70 @@ function spliceBlocks(doc, ix, source, at2, parent, incoming, replaceBlank = fal
   }
   return null;
 }
+/** A menu move swaps adjacent siblings, leaving the blank lines between them in place. */
+function adjacentMove(doc, source, direction) {
+  if (direction !== -1 && direction !== 1) return null;
+  const ix = indexed(doc);
+  const unit = source && resolve(ix, source);
+  if (!unit || (unit.kind === "blank" && listSeparator(ix, unit.first))) return null;
+  let n = direction < 0 ? unit.first - 1 : unit.end;
+  while (ix.units[n]?.kind === "blank") n += direction;
+  let other = ix.units[n];
+  while (direction < 0 && other?.parent && other.depth > unit.depth) other = other.parent;
+  if (!other || other.kind === "protected" || unit.parent !== other.parent) return null;
+  const [a, b] = direction < 0 ? [other, unit] : [unit, other];
+  const lines = ix.lines.slice();
+  const swapped = [
+    ...lines.slice(b.first, b.end),
+    ...lines.slice(a.end, b.first),
+    ...lines.slice(a.first, a.end),
+  ];
+  for (const [i, row] of swapped.entries()) lines[a.first + i] = { ...row, eol: ix.lines[a.first + i].eol };
+  const result = lines.map((row) => row.text + row.eol).join("");
+  if (result === doc) return null;
+  if (validate(ix, indexLines(lines, ix.defaultEol), unit, unit.parent)) return minimalChange(doc, result);
+  const target = exposed(ix, other);
+  return target && moveMarkdownBlock(doc, source, target, direction < 0 ? "before" : "after");
+}
+
+/** Remove the selected Markdown block while retaining each surviving block's boundaries. */
+function blockRemoval(text, block) {
+  const ix = indexed(text);
+  const unit = block && resolve(ix, block);
+  if (!unit || (unit.kind === "blank" && listSeparator(ix, unit.first))) return null;
+  const { from, to } = block;
+  const { first, end, kind } = unit;
+  const before = ix.lines.slice(0, first);
+  const last = ix.lines[end - 1];
+  const valid = (lines) => validate(ix, indexLines(lines, ix.defaultEol), null, null);
+  if (from === to && !last.eol) {
+    // The final editor caret can remove an EOL, provided the preceding block is editable.
+    const left = before.at(-1);
+    if (!left?.eol || !markdownBlockAt(text, from - left.eol.length)) return null;
+    const after = [...before.slice(0, -1), { ...left, eol: "" }];
+    return valid(after) ? { from: from - left.eol.length, to, insert: "" } : null;
+  }
+  const left = ix.units[first - 1];
+  const right = ix.units[end];
+  // A blank line keeps two paragraphs separate after removing the block between them.
+  const keepBlank = kind !== "blank" && left?.kind === "paragraph" && right?.kind === "paragraph";
+  if (!keepBlank && last.eol) {
+    // As in the editor upstream, trim a redundant empty line only if there is one on either side.
+    const next = ix.lines[end];
+    if (kind !== "blank" && before.at(-1)?.text === "" && next?.text === "" && next.eol &&
+        valid([...before, ...ix.lines.slice(end + 1)])) {
+      return { from, to: to + last.eol.length + next.eol.length, insert: "" };
+    }
+    if (valid([...before, ...ix.lines.slice(end)])) {
+      return { from, to: to + last.eol.length, insert: "" };
+    }
+  }
+  // At a list or code boundary, keep the original EOL as a separator if removing it would
+  // change how the surviving lines parse. This also preserves the physical newline spelling.
+  const separated = [...before, { ...last, text: "" }, ...ix.lines.slice(end)];
+  return from < to && valid(separated) ? { from, to, insert: "" } : null;
+}
+
 function moveMarkdownBlock(doc, source, target, side) {
   const ix = indexed(doc), a2 = resolve(ix, source), b2 = resolve(ix, target);
   if (!a2 || !b2 || a2 === b2 || side === "inside" && !item(b2) && b2.kind !== "blank") return null;
@@ -3620,6 +3709,8 @@ function insertMarkdownInBlank(doc, target, text) {
 }
 export {
   vr as PortableMarkdown,
+  adjacentMove,
+  blockRemoval,
   insertMarkdownInBlank,
   insertMarkdownInItem,
   isParagraphListFold,

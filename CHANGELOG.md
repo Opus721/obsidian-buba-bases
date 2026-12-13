@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.4
+
+- Cut, copy, or remove supported Markdown blocks from the block menu. On desktop, drag the block handle to reorder blocks. On mobile, the menu offers **Move up** and **Move down** for supported blocks.
+- Compact links for the record's own attachments align the block handle with the file icon and use the editor background. **Remove from page** removes that occurrence and keeps the file in the database.
+- Reorder Select and Multi-select choices from the record page in the field settings or the picker with an empty search.
+
+These editor changes follow Buba Obsidian 1.7.5. [Source details](vendor/README.md)
+
+[Android 1.0.4 manual package](https://github.com/Opus721/obsidian-buba-bases/releases/download/1.0.4/Buba-Bases-Android-1.0.4.zip)
+
 ## 1.0.3
 
 - Preview supported images, videos, TXT files, and PDFs in Obsidian. Browse PDFs up to 64 MiB using Obsidian's PDF.js. On mobile, export files manually to use them in an external app.
